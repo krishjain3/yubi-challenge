@@ -5,13 +5,20 @@ import io
 import json
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.repositories.audit_repository import AuditRepository, record_to_response
-from app.schemas.audit import AuditReportResponse, PaginatedAuditsResponse
+from app.schemas.audit import (
+    AuditReportResponse,
+    AuditStatusResponse,
+    JobSubmitResponse,
+    PaginatedAuditsResponse,
+    QueueStatusSummary,
+)
+from app.services.queue_service import QueueService
 
 router = APIRouter(tags=["Audits & Violations"])
 
@@ -23,6 +30,7 @@ def list_audits(
     search: Optional[str] = Query(default=None),
     risk_level: Optional[str] = Query(default=None),
     audit_status: Optional[str] = Query(default=None, alias="status"),
+    processing_status: Optional[str] = Query(default=None),
     agent_id: Optional[str] = Query(default=None),
     category: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
@@ -34,6 +42,7 @@ def list_audits(
         search=search,
         risk_level=risk_level,
         status=audit_status,
+        processing_status=processing_status,
         agent_id=agent_id,
         category=category,
     )
@@ -118,6 +127,49 @@ def get_audit_detail(conversation_id: str, db: Session = Depends(get_db)):
             detail=f"Audit report for conversation '{conversation_id}' not found.",
         )
     return record_to_response(record)
+
+
+@router.get("/api/audits/{conversation_id}/status", response_model=AuditStatusResponse)
+def get_audit_processing_status(conversation_id: str, db: Session = Depends(get_db)):
+    repo = AuditRepository(db)
+    record = repo.get_by_conversation_id(conversation_id)
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Conversation '{conversation_id}' not found.",
+        )
+    return AuditStatusResponse(
+        conversation_id=record.conversation_id,
+        job_id=record.job_id,
+        processing_status=record.processing_status,  # type: ignore[arg-type]
+        retry_count=record.retry_count,
+        error_message=record.error_message,
+        risk_level=record.risk_level if record.processing_status == "COMPLETED" else None,  # type: ignore[arg-type]
+        updated_at=record.updated_at,
+    )
+
+
+@router.post("/api/audits/{conversation_id}/retry", response_model=JobSubmitResponse)
+def retry_audit_job(
+    conversation_id: str,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    queue_service = QueueService(db)
+    res = queue_service.retry_failed(conversation_id, background_tasks=background_tasks)
+    if res is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Conversation '{conversation_id}' not found.",
+        )
+    return res
+
+
+@router.get("/api/jobs/status", response_model=QueueStatusSummary)
+def get_queue_status(db: Session = Depends(get_db)):
+    repo = AuditRepository(db)
+    counts = repo.get_queue_status_counts()
+    return QueueStatusSummary(**counts)
 
 
 @router.get("/api/violations")

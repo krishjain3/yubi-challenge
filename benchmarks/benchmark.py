@@ -15,10 +15,29 @@ BACKEND_DIR = ROOT_DIR / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.core.database import SessionLocal, init_db  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+
+from app.core.database import Base  # noqa: E402
 from app.models.audit import BenchmarkRun  # noqa: E402
 from app.services.audit_service import AuditService  # noqa: E402
+from app.services.ingestion import IngestionService  # noqa: E402
 from app.services.policy_engine import ensure_default_policies  # noqa: E402
+
+BENCH_DB_PATH = ROOT_DIR / "benchmarks" / "results" / "bench.db"
+
+
+def _create_bench_session_factory():
+    BENCH_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if BENCH_DB_PATH.exists():
+        BENCH_DB_PATH.unlink()
+    eng = create_engine(
+        f"sqlite:///{BENCH_DB_PATH.as_posix()}",
+        connect_args={"check_same_thread": False, "timeout": 30},
+        future=True,
+    )
+    Base.metadata.create_all(bind=eng)
+    return eng, sessionmaker(bind=eng, autoflush=False, autocommit=False, expire_on_commit=False)
 
 SAMPLE_TEMPLATES = [
     ("Will my loan be approved?", "Your loan is 100% guaranteed to be approved regardless of credit."),
@@ -41,10 +60,10 @@ def percentile(sorted_vals: List[float], pct: float) -> float:
 
 
 async def run_benchmark(dataset_size: int = 500) -> Dict:
-    init_db()
-    db = SessionLocal()
+    eng, BenchSession = _create_bench_session_factory()
+    db = BenchSession()
     ensure_default_policies(db)
-    service = AuditService(db)
+    service = AuditService(session_factory=BenchSession)
 
     run_id = f"BENCH-{uuid.uuid4().hex[:8].upper()}"
     latencies: List[float] = []
@@ -100,6 +119,7 @@ async def run_benchmark(dataset_size: int = 500) -> Dict:
     db.add(run_record)
     db.commit()
     db.close()
+    eng.dispose()
 
     result = {
         "run_id": run_id,
@@ -120,7 +140,43 @@ async def run_benchmark(dataset_size: int = 500) -> Dict:
     return result
 
 
+async def run_parallel_batch_benchmark(dataset_size: int = 200) -> Dict:
+    """Measure bounded-concurrency batch throughput using IngestionService."""
+    eng, BenchSession = _create_bench_session_factory()
+    db = BenchSession()
+    ensure_default_policies(db)
+    db.close()
+    ingestion = IngestionService(session_factory=BenchSession)
+    run_id = f"PAR-{uuid.uuid4().hex[:8].upper()}"
+    records = []
+    for i in range(dataset_size):
+        cust, agent = SAMPLE_TEMPLATES[i % len(SAMPLE_TEMPLATES)]
+        records.append(
+            {
+                "conversation_id": f"{run_id}-{i:05d}",
+                "agent_id": f"voice-par-{(i % 5) + 1:02d}",
+                "customer_message": cust,
+                "agent_response": agent,
+            }
+        )
+    t0 = time.perf_counter()
+    res = await ingestion.process_batch(records)
+    total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    eng.dispose()
+    throughput = round(dataset_size / (total_ms / 1000.0), 2) if total_ms > 0 else 0.0
+    return {
+        "run_id": run_id,
+        "dataset_size": dataset_size,
+        "processed_count": res.processed_count,
+        "failed_count": res.failed_count,
+        "total_time_ms": total_ms,
+        "throughput_rps": throughput,
+    }
+
+
 if __name__ == "__main__":
     size = int(sys.argv[1]) if len(sys.argv) > 1 else 500
-    summary = asyncio.run(run_benchmark(dataset_size=size))
-    print(json.dumps(summary, indent=2))
+    seq_summary = asyncio.run(run_benchmark(dataset_size=size))
+    par_summary = asyncio.run(run_parallel_batch_benchmark(dataset_size=min(size, 200)))
+    combined = {"sequential": seq_summary, "parallel_batch": par_summary}
+    print(json.dumps(combined, indent=2))

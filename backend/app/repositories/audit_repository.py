@@ -1,12 +1,25 @@
 """Repository layer for persisting and querying audit records, policies, and benchmarks."""
 
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from app.models.audit import AuditRecord, BenchmarkRun, PolicyRule
-from app.schemas.audit import AuditReportResponse, AIAnalysisResult, RuleFinding, ViolationDetail
+from app.schemas.audit import AIAnalysisResult, AuditReportResponse, RuleFinding, ViolationDetail
+
+
+def _safe_ai_result(raw: Optional[dict]) -> AIAnalysisResult:
+    if not raw or "analysis_method" not in raw:
+        return AIAnalysisResult(
+            analysis_method="pending",
+            model_name="pending",
+            is_safe=True,
+            confidence=0.0,
+            findings=[],
+            summary="Analysis pending or not yet completed.",
+        )
+    return AIAnalysisResult.model_validate(raw)
 
 
 def record_to_response(record: AuditRecord, duplicate: bool = False) -> AuditReportResponse:
@@ -16,13 +29,17 @@ def record_to_response(record: AuditRecord, duplicate: bool = False) -> AuditRep
         agent_id=record.agent_id,
         session_id=record.session_id,
         timestamp=record.conversation_timestamp,
+        processing_status=record.processing_status,  # type: ignore[arg-type]
+        job_id=record.job_id,
+        retry_count=record.retry_count,
+        error_message=record.error_message,
         status=record.status,  # type: ignore[arg-type]
         risk_level=record.risk_level,  # type: ignore[arg-type]
         risk_score=record.risk_score,
         violation_count=record.violation_count,
-        violations=[ViolationDetail.model_validate(v) for v in record.violations_json],
-        rule_findings=[RuleFinding.model_validate(r) for r in record.rule_findings_json],
-        ai_findings=AIAnalysisResult.model_validate(record.ai_findings_json),
+        violations=[ViolationDetail.model_validate(v) for v in (record.violations_json or [])],
+        rule_findings=[RuleFinding.model_validate(r) for r in (record.rule_findings_json or [])],
+        ai_findings=_safe_ai_result(record.ai_findings_json),
         transcript=record.transcript_json,
         analysis_method=record.analysis_method,
         model_name=record.model_name,
@@ -31,6 +48,7 @@ def record_to_response(record: AuditRecord, duplicate: bool = False) -> AuditRep
         metadata=record.metadata_json or {},
         duplicate=duplicate,
         created_at=record.created_at,
+        updated_at=record.updated_at,
     )
 
 
@@ -50,6 +68,31 @@ class AuditRepository:
         self.db.refresh(record)
         return record
 
+    def save_record(self, record: AuditRecord) -> AuditRecord:
+        self.db.add(record)
+        self.db.commit()
+        self.db.refresh(record)
+        return record
+
+    def get_queue_status_counts(self) -> Dict[str, int]:
+        rows = self.db.execute(
+            select(AuditRecord.processing_status, func.count(AuditRecord.id)).group_by(
+                AuditRecord.processing_status
+            )
+        ).all()
+        counts = {"PENDING": 0, "PROCESSING": 0, "COMPLETED": 0, "FAILED": 0}
+        for proc_status, count in rows:
+            if proc_status in counts:
+                counts[proc_status] = int(count)
+        total = sum(counts.values())
+        return {
+            "pending": counts["PENDING"],
+            "processing": counts["PROCESSING"],
+            "completed": counts["COMPLETED"],
+            "failed": counts["FAILED"],
+            "total": total,
+        }
+
     def list_audits(
         self,
         page: int = 1,
@@ -57,6 +100,7 @@ class AuditRepository:
         search: Optional[str] = None,
         risk_level: Optional[str] = None,
         status: Optional[str] = None,
+        processing_status: Optional[str] = None,
         agent_id: Optional[str] = None,
         category: Optional[str] = None,
     ) -> Tuple[List[AuditRecord], int]:
@@ -75,6 +119,8 @@ class AuditRepository:
             filters.append(AuditRecord.risk_level == risk_level.upper())
         if status:
             filters.append(AuditRecord.status == status.lower())
+        if processing_status:
+            filters.append(AuditRecord.processing_status == processing_status.upper())
         if agent_id:
             filters.append(AuditRecord.agent_id == agent_id)
 
@@ -82,7 +128,6 @@ class AuditRepository:
             stmt = stmt.where(f)
             count_stmt = count_stmt.where(f)
 
-        # Category filter requires inspecting JSON violations cleanly across SQLite/Postgres
         if category:
             all_matching = list(
                 self.db.execute(stmt.order_by(desc(AuditRecord.created_at))).scalars().all()

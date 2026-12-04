@@ -1,6 +1,7 @@
 import axios from "axios";
 import type {
   AgentStats,
+  AsyncBatchResponse,
   AuditReport,
   BatchProcessResponse,
   HealthStatus,
@@ -8,6 +9,7 @@ import type {
   PaginatedAuditsResponse,
   PerformanceMetrics,
   PolicyRule,
+  QueueStatusSummary,
 } from "../types/voiceguard";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
@@ -34,10 +36,20 @@ export const voiceguardApi = {
     search?: string;
     risk_level?: string;
     status?: string;
+    processing_status?: string;
     category?: string;
   }): Promise<PaginatedAuditsResponse> => {
     const { data } = await apiClient.get<PaginatedAuditsResponse>("/api/audits", { params });
     return data;
+  },
+
+  getQueueStatus: async (): Promise<QueueStatusSummary> => {
+    const { data } = await apiClient.get<QueueStatusSummary>("/api/jobs/status");
+    return data;
+  },
+
+  retryAudit: async (conversationId: string): Promise<void> => {
+    await apiClient.post(`/api/audits/${encodeURIComponent(conversationId)}/retry`);
   },
 
   getAuditDetail: async (conversationId: string): Promise<AuditReport> => {
@@ -54,6 +66,15 @@ export const voiceguardApi = {
     const formData = new FormData();
     formData.append("file", file);
     const { data } = await apiClient.post<BatchProcessResponse>("/api/conversations/upload", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data;
+  },
+
+  uploadFileAsync: async (file: File): Promise<AsyncBatchResponse> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const { data } = await apiClient.post<AsyncBatchResponse>("/api/conversations/upload-async", formData, {
       headers: { "Content-Type": "multipart/form-data" },
     });
     return data;

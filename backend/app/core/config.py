@@ -16,17 +16,27 @@ class Settings(BaseSettings):
     )
 
     APP_NAME: str = "VoiceGuard AI"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = "1.1.0"
     APP_ENV: str = "development"
     LOG_LEVEL: str = "INFO"
 
     DATABASE_URL: str = "sqlite:///./voiceguard.db"
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
 
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173"
 
     MAX_UPLOAD_SIZE_MB: int = 10
     BATCH_CONCURRENCY_LIMIT: int = 10
     MAX_BATCH_RECORDS: int = 2000
+
+    # Background Queue (Celery + Redis)
+    CELERY_BROKER_URL: str = "redis://localhost:6379/0"
+    CELERY_RESULT_BACKEND: str = "redis://localhost:6379/1"
+    CELERY_TASK_ALWAYS_EAGER: bool = False
+    CELERY_TASK_TIME_LIMIT: int = 60
+    CELERY_TASK_SOFT_TIME_LIMIT: int = 45
+    CELERY_MAX_RETRIES: int = 3
 
     # Optional external LLM provider (OpenAI-compatible)
     VOICEGUARD_LLM_API_KEY: str = ""

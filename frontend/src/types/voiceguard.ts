@@ -1,5 +1,6 @@
 export type RiskLevel = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "SAFE";
-export type AuditStatus = "compliant" | "violation_detected" | "invalid_input";
+export type AuditStatus = "compliant" | "violation_detected" | "invalid_input" | "pending" | "failed";
+export type ProcessingStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
 export type SeverityLevel = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 
 export interface ConversationTurn {
@@ -58,6 +59,10 @@ export interface AuditReport {
   agent_id: string;
   session_id: string;
   timestamp: string;
+  processing_status: ProcessingStatus;
+  job_id?: string | null;
+  retry_count?: number;
+  error_message?: string | null;
   status: AuditStatus;
   risk_level: RiskLevel;
   risk_score: number;
@@ -104,6 +109,28 @@ export interface PolicyRule {
   updated_at: string;
 }
 
+export interface QueueStatusSummary {
+  pending: number;
+  processing: number;
+  completed: number;
+  failed: number;
+  total: number;
+}
+
+export interface AsyncBatchResponse {
+  total_received: number;
+  queued_count: number;
+  duplicate_count: number;
+  failed_count: number;
+  jobs: Array<{
+    conversation_id: string;
+    job_id?: string | null;
+    processing_status: ProcessingStatus;
+    duplicate: boolean;
+  }>;
+  errors: Array<{ index: number; conversation_id?: string | null; error: string }>;
+}
+
 export interface OverviewAnalytics {
   total_conversations: number;
   total_violations: number;
@@ -111,6 +138,7 @@ export interface OverviewAnalytics {
   high_risk_count: number;
   compliance_rate: number;
   average_risk_score: number;
+  queue_status?: QueueStatusSummary;
   risk_distribution: Array<{ name: RiskLevel; count: number }>;
   category_distribution: Array<{ category: string; count: number }>;
   trend_series: Array<{ date: string; total: number; violations: number; compliant: number }>;

@@ -29,9 +29,17 @@ class AnalyticsService:
         self.db = db
 
     def get_overview(self) -> Dict[str, Any]:
-        records = list(
+        all_records = list(
             self.db.execute(select(AuditRecord).order_by(desc(AuditRecord.created_at))).scalars().all()
         )
+        queue_status = {
+            "pending": sum(1 for r in all_records if r.processing_status == "PENDING"),
+            "processing": sum(1 for r in all_records if r.processing_status == "PROCESSING"),
+            "completed": sum(1 for r in all_records if r.processing_status == "COMPLETED"),
+            "failed": sum(1 for r in all_records if r.processing_status == "FAILED"),
+            "total": len(all_records),
+        }
+        records = [r for r in all_records if r.processing_status == "COMPLETED"]
         total = len(records)
         if total == 0:
             return {
@@ -41,6 +49,7 @@ class AnalyticsService:
                 "high_risk_count": 0,
                 "compliance_rate": 0.0,
                 "average_risk_score": 0.0,
+                "queue_status": queue_status,
                 "risk_distribution": [],
                 "category_distribution": [],
                 "trend_series": [],
@@ -119,6 +128,7 @@ class AnalyticsService:
             "high_risk_count": high_risk_count,
             "compliance_rate": compliance_rate,
             "average_risk_score": avg_risk,
+            "queue_status": queue_status,
             "risk_distribution": risk_distribution,
             "category_distribution": category_distribution,
             "trend_series": trend_series,

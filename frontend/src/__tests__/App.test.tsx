@@ -45,6 +45,41 @@ describe("VoiceGuard Frontend Pages", () => {
     expect(screen.getByRole("button", { name: /Load Synthetic Demo Dataset/i })).toBeInTheDocument();
   });
 
+  it("renders Processing Pipeline status counts on OverviewPage", async () => {
+    vi.mocked(voiceguardApi.getOverview).mockResolvedValueOnce({
+      total_conversations: 4,
+      total_violations: 2,
+      critical_alerts: 1,
+      high_risk_count: 1,
+      compliance_rate: 50,
+      average_risk_score: 42.5,
+      queue_status: {
+        pending: 2,
+        processing: 1,
+        completed: 4,
+        failed: 1,
+        total: 8,
+      },
+      risk_distribution: [{ name: "SAFE", count: 2 }],
+      category_distribution: [],
+      trend_series: [],
+      recent_audits: [],
+      high_risk_conversations: [],
+    });
+
+    render(
+      <MemoryRouter>
+        <OverviewPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Processing Pipeline/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pending: 2/i)).toBeInTheDocument();
+    expect(screen.getByText(/Processing: 1/i)).toBeInTheDocument();
+    expect(screen.getByText(/Completed: 4/i)).toBeInTheDocument();
+    expect(screen.getByText(/Failed: 1/i)).toBeInTheDocument();
+  });
+
   it("renders error banner when OverviewPage API fails", async () => {
     vi.mocked(voiceguardApi.getOverview).mockRejectedValueOnce(new Error("Network down"));
 
@@ -65,6 +100,7 @@ describe("VoiceGuard Frontend Pages", () => {
       agent_id: "voice-loan-01",
       session_id: "sess-1",
       timestamp: "2026-12-04T10:00:00Z",
+      processing_status: "COMPLETED",
       status: "violation_detected",
       risk_level: "CRITICAL",
       risk_score: 85,

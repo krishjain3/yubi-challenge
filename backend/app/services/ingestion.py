@@ -1,15 +1,18 @@
-"""Conversation ingestion service for JSON, CSV, and batch payloads."""
+"""Conversation ingestion service for JSON, CSV, and parallel batch payloads."""
 
 import asyncio
 import csv
 import io
 import json
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
+from app.core.database import SessionLocal
+from app.core.logging import logger
 from app.schemas.audit import AuditReportResponse, BatchProcessResponse
+from app.services.ai_analyzer import BaseAIAnalyzer
 from app.services.audit_service import AuditService
 from app.services.normalizer import ConversationValidationError
 
@@ -90,10 +93,25 @@ def parse_csv_bytes(raw_bytes: bytes) -> List[Dict[str, Any]]:
 
 
 class IngestionService:
-    """Handles batch conversation ingestion with bounded concurrency and error isolation."""
+    """Handles batch conversation ingestion with bounded concurrency and per-task session isolation."""
 
-    def __init__(self, db: Session):
+    def __init__(
+        self,
+        db: Optional[Session] = None,
+        session_factory: Optional[Callable[[], Session]] = None,
+        ai_analyzer: Optional[BaseAIAnalyzer] = None,
+    ):
         self.db = db
+        if session_factory is not None:
+            self.session_factory = session_factory
+        elif db is not None:
+            bind = db.get_bind()
+            self.session_factory = sessionmaker(
+                bind=bind, autoflush=False, autocommit=False, expire_on_commit=False
+            )
+        else:
+            self.session_factory = SessionLocal
+        self.ai_analyzer = ai_analyzer
         self.settings = get_settings()
 
     async def process_batch(self, raw_records: List[Dict[str, Any]]) -> BatchProcessResponse:
@@ -103,8 +121,11 @@ class IngestionService:
             )
 
         semaphore = asyncio.Semaphore(self.settings.BATCH_CONCURRENCY_LIMIT)
-        db_lock = asyncio.Lock()
-        audit_service = AuditService(self.db)
+        sqlite_write_lock = asyncio.Lock()
+        audit_service = AuditService(
+            session_factory=self.session_factory,
+            ai_analyzer=self.ai_analyzer,
+        )
 
         results: List[AuditReportResponse] = []
         errors: List[Dict[str, Any]] = []
@@ -115,9 +136,12 @@ class IngestionService:
             async with semaphore:
                 conv_id = payload.get("conversation_id") if isinstance(payload, dict) else None
                 try:
-                    # Serialize DB writes cleanly to prevent SQLite write-lock contention
-                    async with db_lock:
-                        report = await audit_service.process_conversation(payload)
+                    # Each task runs normalization, rules, and async AI in parallel;
+                    # only the brief SQLite commit (if SQLite) uses sqlite_write_lock.
+                    report = await audit_service.process_conversation(
+                        payload,
+                        sqlite_write_lock=sqlite_write_lock,
+                    )
                     results.append(report)
                     if report.duplicate:
                         duplicate_count += 1
@@ -130,6 +154,12 @@ class IngestionService:
                         }
                     )
                 except Exception as exc:
+                    logger.warning(
+                        "Batch item failed index=%d conversation_id=%s error=%s",
+                        idx,
+                        conv_id,
+                        type(exc).__name__,
+                    )
                     errors.append(
                         {
                             "index": idx,

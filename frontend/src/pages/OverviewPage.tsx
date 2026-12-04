@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Database,
   FileSearch,
+  RefreshCw,
   ShieldAlert,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -103,6 +104,35 @@ export function OverviewPage() {
 
   return (
     <div className="space-y-6">
+      {/* Queue & Processing Pipeline Strip */}
+      {data.queue_status && (
+        <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">
+              Processing Pipeline
+            </span>
+            <span className="font-mono text-amber-400">
+              Pending: {data.queue_status.pending}
+            </span>
+            <span className="font-mono text-sky-400">
+              Processing: {data.queue_status.processing}
+            </span>
+            <span className="font-mono text-emerald-400">
+              Completed: {data.queue_status.completed}
+            </span>
+            <span className="font-mono text-rose-400">
+              Failed: {data.queue_status.failed}
+            </span>
+          </div>
+          <button
+            onClick={fetchOverview}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-midnight-700 hover:bg-slate-100 dark:hover:bg-midnight-800 transition"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          </button>
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard

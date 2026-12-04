@@ -1,7 +1,7 @@
 """SQLAlchemy ORM models for VoiceGuard AI."""
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import Boolean, DateTime, Float, Index, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -24,27 +24,38 @@ class AuditRecord(Base):
     session_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     conversation_timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
 
-    status: Mapped[str] = mapped_column(String(32), index=True, nullable=False)  # compliant | violation_detected | invalid_input
-    risk_level: Mapped[str] = mapped_column(String(16), index=True, nullable=False)  # CRITICAL | HIGH | MEDIUM | LOW | SAFE
-    risk_score: Mapped[float] = mapped_column(Float, index=True, nullable=False)
+    # Background processing lifecycle: PENDING | PROCESSING | COMPLETED | FAILED
+    processing_status: Mapped[str] = mapped_column(String(24), default="COMPLETED", index=True, nullable=False)
+    job_id: Mapped[Optional[str]] = mapped_column(String(128), index=True, nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    # Audit outcome
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True, nullable=False)
+    risk_level: Mapped[str] = mapped_column(String(16), default="SAFE", index=True, nullable=False)
+    risk_score: Mapped[float] = mapped_column(Float, default=0.0, index=True, nullable=False)
     violation_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
-    analysis_method: Mapped[str] = mapped_column(String(64), nullable=False)
-    model_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    analysis_method: Mapped[str] = mapped_column(String(64), default="pending", nullable=False)
+    model_name: Mapped[str] = mapped_column(String(128), default="pending", nullable=False)
     ai_confidence: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     processing_duration_ms: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
 
     transcript_json: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, nullable=False)
-    violations_json: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, nullable=False)
-    rule_findings_json: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, nullable=False)
-    ai_findings_json: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False)
+    violations_json: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    rule_findings_json: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    ai_findings_json: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     metadata_json: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, index=True, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now, nullable=False
+    )
 
     __table_args__ = (
         Index("ix_audit_risk_created", "risk_level", "created_at"),
         Index("ix_audit_agent_risk", "agent_id", "risk_level"),
+        Index("ix_audit_proc_status_created", "processing_status", "created_at"),
     )
 
 

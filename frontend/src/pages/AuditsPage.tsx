@@ -1,11 +1,24 @@
-import { Download, Search } from "lucide-react";
+import { Download, RefreshCw, RotateCcw, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { RiskBadge } from "../components/RiskBadge";
 import { EmptyState, ErrorBanner, LoadingState } from "../components/StateViews";
 import { voiceguardApi } from "../services/api";
-import type { AuditReport } from "../types/voiceguard";
+import type { AuditReport, ProcessingStatus, QueueStatusSummary } from "../types/voiceguard";
 import { extractErrorMessage, formatDateTime } from "../utils/formatting";
+
+function processingBadgeClass(status: ProcessingStatus): string {
+  switch (status) {
+    case "COMPLETED":
+      return "bg-emerald-500/15 text-emerald-400 border-emerald-500/30";
+    case "PROCESSING":
+      return "bg-sky-500/15 text-sky-400 border-sky-500/30";
+    case "PENDING":
+      return "bg-amber-500/15 text-amber-400 border-amber-500/30";
+    case "FAILED":
+      return "bg-rose-500/15 text-rose-400 border-rose-500/30";
+  }
+}
 
 export function AuditsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -15,6 +28,8 @@ export function AuditsPage() {
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [riskLevel, setRiskLevel] = useState(searchParams.get("risk_level") || "");
   const [statusFilter, setStatusFilter] = useState("");
+  const [procStatusFilter, setProcStatusFilter] = useState("");
+  const [queueSummary, setQueueSummary] = useState<QueueStatusSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,15 +39,20 @@ export function AuditsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await voiceguardApi.getAudits({
-        page,
-        page_size: pageSize,
-        search: search || undefined,
-        risk_level: riskLevel || undefined,
-        status: statusFilter || undefined,
-      });
+      const [res, qRes] = await Promise.all([
+        voiceguardApi.getAudits({
+          page,
+          page_size: pageSize,
+          search: search || undefined,
+          risk_level: riskLevel || undefined,
+          status: statusFilter || undefined,
+          processing_status: procStatusFilter || undefined,
+        }),
+        voiceguardApi.getQueueStatus().catch(() => null),
+      ]);
       setItems(res.items);
       setTotal(res.total);
+      if (qRes) setQueueSummary(qRes);
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to load conversation audits"));
     } finally {
@@ -42,7 +62,16 @@ export function AuditsPage() {
 
   useEffect(() => {
     fetchAudits();
-  }, [page, riskLevel, statusFilter]);
+  }, [page, riskLevel, statusFilter, procStatusFilter]);
+
+  const handleRetry = async (conversationId: string) => {
+    try {
+      await voiceguardApi.retryAudit(conversationId);
+      await fetchAudits();
+    } catch (err) {
+      setError(extractErrorMessage(err, "Failed to retry job"));
+    }
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,6 +84,23 @@ export function AuditsPage() {
 
   return (
     <div className="space-y-4">
+      {queueSummary && (
+        <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-4 font-mono">
+            <span className="text-amber-400">PENDING: {queueSummary.pending}</span>
+            <span className="text-sky-400">PROCESSING: {queueSummary.processing}</span>
+            <span className="text-emerald-400">COMPLETED: {queueSummary.completed}</span>
+            <span className="text-rose-400">FAILED: {queueSummary.failed}</span>
+          </div>
+          <button
+            onClick={fetchAudits}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-midnight-700 hover:bg-slate-100 dark:hover:bg-midnight-800 transition"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          </button>
+        </div>
+      )}
+
       {/* Filter & Export Bar */}
       <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-4 flex flex-wrap items-center justify-between gap-3">
         <form onSubmit={handleSearchSubmit} className="flex flex-wrap items-center gap-2.5">
@@ -96,6 +142,21 @@ export function AuditsPage() {
             <option value="">All Statuses</option>
             <option value="violation_detected">Violation Detected</option>
             <option value="compliant">Compliant</option>
+          </select>
+
+          <select
+            value={procStatusFilter}
+            onChange={(e) => {
+              setPage(1);
+              setProcStatusFilter(e.target.value);
+            }}
+            className="px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-midnight-700 bg-slate-50 dark:bg-midnight-900"
+          >
+            <option value="">All Job States</option>
+            <option value="PENDING">PENDING</option>
+            <option value="PROCESSING">PROCESSING</option>
+            <option value="COMPLETED">COMPLETED</option>
+            <option value="FAILED">FAILED</option>
           </select>
 
           <button
@@ -143,6 +204,7 @@ export function AuditsPage() {
                   <th className="py-3 px-4">Timestamp</th>
                   <th className="py-3 px-4">Risk Score</th>
                   <th className="py-3 px-4">Risk Level</th>
+                  <th className="py-3 px-4">Job Status</th>
                   <th className="py-3 px-4">Violations</th>
                   <th className="py-3 px-4">Method</th>
                   <th className="py-3 px-4 text-right">Action</th>
@@ -160,9 +222,26 @@ export function AuditsPage() {
                     <td className="py-3 px-4">
                       <RiskBadge level={item.risk_level} />
                     </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${processingBadgeClass(
+                          item.processing_status
+                        )}`}
+                      >
+                        {item.processing_status}
+                      </span>
+                    </td>
                     <td className="py-3 px-4 font-mono">{item.violation_count}</td>
                     <td className="py-3 px-4 text-slate-500 dark:text-slate-400">{item.analysis_method}</td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-4 text-right space-x-2">
+                      {item.processing_status === "FAILED" && (
+                        <button
+                          onClick={() => handleRetry(item.conversation_id)}
+                          className="inline-flex items-center gap-1 text-amber-400 hover:underline font-medium"
+                        >
+                          <RotateCcw className="w-3 h-3" /> Retry
+                        </button>
+                      )}
                       <Link
                         to={`/audits/${encodeURIComponent(item.conversation_id)}`}
                         className="text-tealaccent-400 hover:underline font-medium"

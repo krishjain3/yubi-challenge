@@ -1,4 +1,4 @@
-"""Pydantic schemas for violations, AI findings, audit reports, policies, and analytics."""
+"""Pydantic schemas for violations, AI findings, audit reports, policies, and async jobs."""
 
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
@@ -6,7 +6,8 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 RiskLevel = Literal["CRITICAL", "HIGH", "MEDIUM", "LOW", "SAFE"]
-AuditStatus = Literal["compliant", "violation_detected", "invalid_input"]
+AuditStatus = Literal["compliant", "violation_detected", "invalid_input", "pending", "failed"]
+ProcessingStatus = Literal["PENDING", "PROCESSING", "COMPLETED", "FAILED"]
 SeverityLevel = Literal["CRITICAL", "HIGH", "MEDIUM", "LOW"]
 
 
@@ -69,6 +70,10 @@ class AuditReportResponse(BaseModel):
     agent_id: str
     session_id: str
     timestamp: datetime
+    processing_status: ProcessingStatus = "COMPLETED"
+    job_id: Optional[str] = None
+    retry_count: int = 0
+    error_message: Optional[str] = None
     status: AuditStatus
     risk_level: RiskLevel
     risk_score: float
@@ -84,10 +89,11 @@ class AuditReportResponse(BaseModel):
     metadata: Dict[str, Any] = Field(default_factory=dict)
     duplicate: bool = False
     created_at: datetime
+    updated_at: Optional[datetime] = None
 
 
 class BatchProcessResponse(BaseModel):
-    """Summary of batch or file upload processing."""
+    """Summary of synchronous batch or file upload processing."""
 
     total_received: int
     processed_count: int
@@ -95,6 +101,48 @@ class BatchProcessResponse(BaseModel):
     failed_count: int
     results: List[AuditReportResponse]
     errors: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class JobSubmitResponse(BaseModel):
+    """Response for an asynchronous single-conversation submission."""
+
+    conversation_id: str
+    job_id: Optional[str] = None
+    processing_status: ProcessingStatus
+    duplicate: bool = False
+
+
+class AsyncBatchResponse(BaseModel):
+    """Response for an asynchronous batch/file submission."""
+
+    total_received: int
+    queued_count: int
+    duplicate_count: int
+    failed_count: int
+    jobs: List[JobSubmitResponse]
+    errors: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class AuditStatusResponse(BaseModel):
+    """Lightweight processing status response for a single conversation."""
+
+    conversation_id: str
+    job_id: Optional[str] = None
+    processing_status: ProcessingStatus
+    retry_count: int
+    error_message: Optional[str] = None
+    risk_level: Optional[RiskLevel] = None
+    updated_at: datetime
+
+
+class QueueStatusSummary(BaseModel):
+    """Aggregated counts of background job states."""
+
+    pending: int
+    processing: int
+    completed: int
+    failed: int
+    total: int
 
 
 class PolicyRuleResponse(BaseModel):

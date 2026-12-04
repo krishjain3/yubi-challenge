@@ -22,19 +22,18 @@ Autonomous financial and enterprise voice agents can hallucinate unauthorized lo
 ## 3. Technology Stack
 - **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, React Router, Recharts, Lucide React, Axios, Zod
 - **Backend**: Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, HTTPX
-- **Database**: PostgreSQL 16 (Docker/production) / SQLite (local development)
+- **Background Queue**: Celery 5.7, Redis 7 (with automatic in-process fallback if Redis is unavailable locally)
+- **Database**: PostgreSQL 16 (Docker/production) / SQLite WAL mode (local development)
 - **Testing**: Pytest, pytest-asyncio, Vitest, React Testing Library
-- **Infrastructure**: Docker, Docker Compose, Nginx, Makefile
+- **Infrastructure**: Docker, Docker Compose (Postgres, Redis, Backend, Celery Worker, Frontend Nginx), Makefile
 
-## 4. System Architecture & Processing Flow
-1. User uploads `.csv`/`.json` or submits a transcript via the React UI.
-2. Frontend validates file type, size (<= 10 MB), and form fields with Zod.
-3. Backend normalizes single-turn and multi-turn transcripts (`normalizer.py`), rejecting empty/malformed payloads.
-4. `AuditService` checks `conversation_id` uniqueness (`audit_repository.py`) to prevent duplicate records.
-5. `DeterministicPolicyEngine` evaluates invariants and active rules.
-6. `OpenAICompatibleAnalyzer` (or `LocalContextualAnalyzer` fallback) evaluates semantic context.
-7. `RiskScoringEngine` merges findings using conservative safety logic.
-8. Audit report is persisted to SQLite/PostgreSQL and served to the dashboard via REST APIs.
+## 4. System Architecture, Parallelism & Background Queue
+1. **Parallel Batch Processing**: `IngestionService` bounds concurrency with `asyncio.Semaphore` and runs normalization, deterministic rules, and async AI calls concurrently **without holding database locks during LLM I/O**. Each task uses an independent short-lived DB session for atomic persistence and race-safe `conversation_id` deduplication.
+2. **Semantic AI + Deterministic Rules**: `LocalContextualAnalyzer` (`voiceguard-contextual-v2`) evaluates agent clauses for negation scope (e.g., `"I cannot guarantee approval"` is safe), conditional qualifiers, indirect loan/financial promises, and customer-vs-agent attribution. `OpenAICompatibleAnalyzer` calls external LLMs when configured and validates JSON via Pydantic. `DeterministicPolicyEngine` remains an independent layer whose critical invariants cannot be overridden by AI.
+3. **Celery + Redis Background Queue**:
+   - `POST /api/conversations/submit` and `POST /api/conversations/upload-async` validate input, persist `PENDING` records, and return `202 Accepted` immediately.
+   - Celery workers (`app/workers/tasks.py`) transition jobs `PENDING -> PROCESSING -> COMPLETED | FAILED` with automatic exponential-backoff retries, soft/hard task timeouts, and duplicate job prevention.
+   - Track status via `GET /api/jobs/status`, `GET /api/audits/{id}/status`, and `POST /api/audits/{id}/retry`, or directly in the React dashboard.
 
 See [docs/architecture.md](docs/architecture.md) for full details.
 
@@ -107,6 +106,9 @@ uvicorn app.main:app --reload --port 8000
 cd frontend
 npm install
 npm run dev
+# Terminal 3 — Celery Worker (optional, when Redis is running)
+cd backend
+.venv\Scripts\celery.exe -A app.workers.celery_app worker --loglevel=info --pool=solo
 ```
 
 ## 8. URLs

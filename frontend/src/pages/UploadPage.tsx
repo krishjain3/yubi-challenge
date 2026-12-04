@@ -5,7 +5,7 @@ import { z } from "zod";
 import { RiskBadge } from "../components/RiskBadge";
 import { ErrorBanner } from "../components/StateViews";
 import { voiceguardApi } from "../services/api";
-import type { AuditReport, BatchProcessResponse } from "../types/voiceguard";
+import type { AsyncBatchResponse, AuditReport, BatchProcessResponse } from "../types/voiceguard";
 import { extractErrorMessage } from "../utils/formatting";
 
 const singleConversationSchema = z.object({
@@ -18,9 +18,11 @@ const singleConversationSchema = z.object({
 export function UploadPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [asyncMode, setAsyncMode] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [batchResult, setBatchResult] = useState<BatchProcessResponse | null>(null);
+  const [asyncResult, setAsyncResult] = useState<AsyncBatchResponse | null>(null);
 
   // Single conversation form
   const [convId, setConvId] = useState("");
@@ -58,9 +60,16 @@ export function UploadPage() {
     if (!selectedFile) return;
     setUploading(true);
     setUploadError(null);
+    setBatchResult(null);
+    setAsyncResult(null);
     try {
-      const res = await voiceguardApi.uploadFile(selectedFile);
-      setBatchResult(res);
+      if (asyncMode) {
+        const res = await voiceguardApi.uploadFileAsync(selectedFile);
+        setAsyncResult(res);
+      } else {
+        const res = await voiceguardApi.uploadFile(selectedFile);
+        setBatchResult(res);
+      }
     } catch (err) {
       setUploadError(extractErrorMessage(err, "Upload failed"));
     } finally {
@@ -100,7 +109,18 @@ export function UploadPage() {
       {/* Batch CSV / JSON Upload */}
       <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-6 space-y-5">
         <div>
-          <h2 className="text-sm font-semibold">Batch Transcript Upload (CSV / JSON)</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">Batch Transcript Upload (CSV / JSON)</h2>
+            <label className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={asyncMode}
+                onChange={(e) => setAsyncMode(e.target.checked)}
+                className="rounded border-slate-400 text-tealaccent-500"
+              />
+              Background Queue (Async)
+            </label>
+          </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Upload single-turn or multi-turn voice agent transcripts. Duplicate conversation IDs are safely deduplicated.
           </p>
@@ -155,6 +175,24 @@ export function UploadPage() {
         )}
 
         {uploadError && <ErrorBanner message={uploadError} />}
+
+        {asyncResult && (
+          <div className="p-4 rounded-lg border border-sky-500/30 bg-sky-500/10 space-y-2 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-sky-400">
+              <CheckCircle2 className="w-4 h-4" />
+              Queued for Background Processing
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono">
+              <div>Received: {asyncResult.total_received}</div>
+              <div>Queued: {asyncResult.queued_count}</div>
+              <div>Duplicates: {asyncResult.duplicate_count}</div>
+              <div>Failed: {asyncResult.failed_count}</div>
+            </div>
+            <Link to="/audits" className="inline-block text-tealaccent-400 hover:underline pt-1">
+              Track job status in Conversation Audits →
+            </Link>
+          </div>
+        )}
 
         {batchResult && (
           <div className="p-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 space-y-2 text-xs">
