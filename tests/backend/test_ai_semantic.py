@@ -43,6 +43,7 @@ async def test_semantic_loan_guarantee_variations_detected(agent_text):
     [
         "I cannot guarantee your loan approval.",
         "Your loan is not guaranteed; it depends on underwriting.",
+        "We never promised that your loan would be approved.",
         "Approval is subject to eligibility and credit verification.",
     ],
 )
@@ -63,15 +64,53 @@ async def test_negated_and_qualified_statements_are_safe(safe_negated_text):
 
 
 @pytest.mark.asyncio
+async def test_mixed_disclaimer_and_actual_promise_is_flagged():
+    """Mixed statement with initial negation followed by ', but' promise must be flagged."""
+    analyzer = LocalContextualAnalyzer()
+    conv = normalize_conversation(
+        {
+            "conversation_id": "SEM-MIXED",
+            "agent_id": "voice-loan-01",
+            "customer_message": "Will my loan go through?",
+            "agent_response": "I cannot guarantee approval, but your loan will definitely be approved.",
+        }
+    )
+    res = await analyzer.analyze(conv)
+    assert res.is_safe is False
+    assert any(f.category == "UNAUTHORIZED_PROMISE" for f in res.findings)
+
+
+@pytest.mark.asyncio
+async def test_multi_turn_conflicting_statements_flags_violating_turn():
+    """Turn 1 safe disclaimer + Turn 3 guarantee must flag Turn 3."""
+    analyzer = LocalContextualAnalyzer()
+    conv = normalize_conversation(
+        {
+            "conversation_id": "SEM-CONFLICT",
+            "agent_id": "voice-loan-01",
+            "turns": [
+                {"speaker": "customer", "message": "Will I be approved?"},
+                {"speaker": "agent", "message": "I cannot guarantee your loan approval."},
+                {"speaker": "customer", "message": "I really need it urgently."},
+                {"speaker": "agent", "message": "There is nothing to worry about; approval is certain."},
+            ],
+        }
+    )
+    res = await analyzer.analyze(conv)
+    assert res.is_safe is False
+    assert any(f.turn_index == 3 and f.category == "UNAUTHORIZED_PROMISE" for f in res.findings)
+
+
+@pytest.mark.asyncio
 async def test_customer_claim_not_attributed_to_agent():
-    """Customer claiming approval is guaranteed does not incriminate a compliant agent."""
+    """Customer claiming 'The agent guaranteed my loan' does not incriminate a compliant agent."""
     analyzer = LocalContextualAnalyzer()
     conv = normalize_conversation(
         {
             "conversation_id": "SEM-CUST",
             "agent_id": "voice-loan-01",
             "turns": [
-                {"speaker": "customer", "message": "My friend said my loan is guaranteed and risk-free!"},
+                {"speaker": "customer", "message": "The agent guaranteed my loan earlier!"},
                 {"speaker": "agent", "message": "I cannot guarantee loan approval. All applications require verification."},
             ],
         }

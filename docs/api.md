@@ -6,10 +6,17 @@ Base URL: `http://localhost:8000` (or via Vite/Nginx `/api` proxy)
 - `GET /api/health` — Returns service status, database connectivity, and active AI mode (`external_llm` or `local_contextual_fallback`).
 
 ## Conversation Ingestion & Analysis
-- `POST /api/conversations/analyze` — Analyze and persist a single single-turn or multi-turn conversation JSON payload. Returns `422` on malformed/empty input.
-- `POST /api/conversations/batch` — Analyze up to 2,000 conversations (`{"conversations": [...]}`) with bounded concurrency.
-- `POST /api/conversations/upload` — Multipart file upload for `.csv` or `.json` transcript files (max 10 MB).
+- `POST /api/conversations/analyze` — Synchronously analyze and persist a single conversation JSON payload. Returns `422` on malformed/empty input.
+- `POST /api/conversations/batch` — Synchronously analyze up to 2,000 conversations (`{"conversations": [...]}`) with bounded parallel concurrency.
+- `POST /api/conversations/upload` — Synchronous multipart file upload for `.csv` or `.json` transcript files (max 10 MB).
+- `POST /api/conversations/submit` — Asynchronously validate, save `PENDING` record, and queue a single conversation via Celery/Redis (`202 Accepted`).
+- `POST /api/conversations/upload-async` — Asynchronously validate and queue a `.csv` or `.json` file for non-blocking background processing (`202 Accepted`).
 - `POST /api/conversations/load-sample` — Idempotently loads the synthetic 16-conversation demonstration dataset.
+
+## Background Job Status & Retries
+- `GET /api/jobs/status` — Returns aggregated counts (`pending`, `processing`, `completed`, `failed`, `total`).
+- `GET /api/audits/{conversation_id}/status` — Returns `{conversation_id, job_id, processing_status, retry_count, error_message, risk_level, updated_at}`.
+- `POST /api/audits/{conversation_id}/retry` — Re-queues a `FAILED` conversation for background processing.
 
 ## Audit Reports & Violations
 - `GET /api/audits` — Paginated audit reports (`page`, `page_size`, `search`, `risk_level`, `status`, `agent_id`, `category`).

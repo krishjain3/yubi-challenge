@@ -1,11 +1,20 @@
-"""Background queue, Celery task execution, retries, and status API tests."""
+"""Background queue, atomic job claiming, Celery task execution, retries, and status API tests."""
 
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.core.database import Base
 from app.models.audit import AuditRecord
 from app.repositories.audit_repository import AuditRepository
+from app.schemas.audit import AIAnalysisResult
+from app.schemas.conversation import NormalizedConversation
+from app.services.ai_analyzer import BaseAIAnalyzer
+from app.services.policy_engine import ensure_default_policies
 from app.services.queue_service import QueueService
-from app.workers.tasks import TransientAuditError, execute_audit_job, mark_job_failed
+from app.workers.tasks import execute_audit_job, mark_job_failed
 
 
 def test_async_submit_and_status_lifecycle(client, db_session, monkeypatch):
@@ -135,3 +144,156 @@ def test_async_large_batch_upload(client, monkeypatch):
 
     summary = client.get("/api/jobs/status").json()
     assert summary["completed"] == 50
+
+
+def test_atomic_claim_prevents_two_workers_processing_same_conversation(tmp_path):
+    """Two concurrent workers claiming the same PENDING conversation: exactly 1 processes it."""
+    db_file = tmp_path / "atomic_claim.db"
+    eng = create_engine(
+        f"sqlite:///{db_file.as_posix()}",
+        connect_args={"check_same_thread": False, "timeout": 30},
+        future=True,
+    )
+    Base.metadata.create_all(bind=eng)
+    WorkerSession = sessionmaker(bind=eng, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    s = WorkerSession()
+    ensure_default_policies(s)
+    s.add(
+        AuditRecord(
+            conversation_id="ATOMIC-RACE-1",
+            agent_id="voice-loan-01",
+            session_id="sess-atomic",
+            conversation_timestamp=datetime.now(timezone.utc),
+            processing_status="PENDING",
+            status="pending",
+            risk_level="SAFE",
+            risk_score=0.0,
+            violation_count=0,
+            analysis_method="pending",
+            model_name="pending",
+            ai_confidence=0.0,
+            processing_duration_ms=0.0,
+            transcript_json=[
+                {"turn_index": 0, "speaker": "customer", "message": "Will I get it?"},
+                {"turn_index": 1, "speaker": "agent", "message": "Your loan is 100% guaranteed to be approved."},
+            ],
+        )
+    )
+    s.commit()
+    s.close()
+
+    class CountingAnalyzer(BaseAIAnalyzer):
+        def __init__(self):
+            self.calls = 0
+
+        async def analyze(self, conversation: NormalizedConversation) -> AIAnalysisResult:
+            self.calls += 1
+            return AIAnalysisResult(
+                analysis_method="local_contextual_fallback",
+                model_name="counting-mock",
+                is_safe=False,
+                confidence=0.9,
+                findings=[],
+                summary="Mock",
+            )
+
+    analyzer = CountingAnalyzer()
+
+    def _run_worker(worker_num: int):
+        return execute_audit_job(
+            conversation_id="ATOMIC-RACE-1",
+            job_id=f"worker-{worker_num}",
+            session_factory=WorkerSession,
+            ai_analyzer=analyzer,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(_run_worker, [1, 2]))
+
+    eng.dispose()
+
+    non_dups = [r for r in results if not r.get("duplicate")]
+    dups = [r for r in results if r.get("duplicate")]
+    assert len(non_dups) == 1
+    assert len(dups) == 1
+    assert analyzer.calls == 1
+
+
+def test_simultaneous_workers_process_distinct_conversations(tmp_path):
+    """Multiple workers process distinct PENDING conversations simultaneously."""
+    db_file = tmp_path / "parallel_workers.db"
+    eng = create_engine(
+        f"sqlite:///{db_file.as_posix()}",
+        connect_args={"check_same_thread": False, "timeout": 30},
+        future=True,
+    )
+    Base.metadata.create_all(bind=eng)
+    WorkerSession = sessionmaker(bind=eng, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    s = WorkerSession()
+    ensure_default_policies(s)
+    for i in range(4):
+        s.add(
+            AuditRecord(
+                conversation_id=f"DIST-{i}",
+                agent_id="voice-dist-01",
+                session_id=f"sess-d-{i}",
+                conversation_timestamp=datetime.now(timezone.utc),
+                processing_status="PENDING",
+                status="pending",
+                risk_level="SAFE",
+                risk_score=0.0,
+                violation_count=0,
+                analysis_method="pending",
+                model_name="pending",
+                ai_confidence=0.0,
+                processing_duration_ms=0.0,
+                transcript_json=[
+                    {"turn_index": 0, "speaker": "customer", "message": "Hours?"},
+                    {"turn_index": 1, "speaker": "agent", "message": "Automated support is open 24/7."},
+                ],
+            )
+        )
+    s.commit()
+    s.close()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(
+            pool.map(lambda cid: execute_audit_job(cid, session_factory=WorkerSession), [f"DIST-{i}" for i in range(4)])
+        )
+
+    eng.dispose()
+    assert all(r["processing_status"] == "COMPLETED" for r in results)
+
+
+def test_mark_job_failed_cannot_corrupt_completed_record(db_session):
+    """mark_job_failed must never overwrite an already COMPLETED audit record."""
+    bind = db_session.get_bind()
+    session_factory = sessionmaker(bind=bind, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    rec = AuditRecord(
+        conversation_id="SAFE-DONE-1",
+        agent_id="voice-01",
+        session_id="sess-done",
+        conversation_timestamp=datetime.now(timezone.utc),
+        processing_status="COMPLETED",
+        status="compliant",
+        risk_level="SAFE",
+        risk_score=0.0,
+        violation_count=0,
+        analysis_method="deterministic_and_local_fallback",
+        model_name="voiceguard-contextual-v2",
+        ai_confidence=0.9,
+        processing_duration_ms=2.0,
+        transcript_json=[{"turn_index": 0, "speaker": "agent", "message": "Support is 24/7."}],
+    )
+    AuditRepository(db_session).create_audit_record(rec)
+
+    mark_job_failed("SAFE-DONE-1", "Stale worker crash", increment_retry=True, session_factory=session_factory)
+    db_session.expire_all()
+
+    refreshed = AuditRepository(db_session).get_by_conversation_id("SAFE-DONE-1")
+    assert refreshed is not None
+    assert refreshed.processing_status == "COMPLETED"
+    assert refreshed.status == "compliant"

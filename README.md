@@ -29,10 +29,11 @@ Autonomous financial and enterprise voice agents can hallucinate unauthorized lo
 
 ## 4. System Architecture, Parallelism & Background Queue
 1. **Parallel Batch Processing**: `IngestionService` bounds concurrency with `asyncio.Semaphore` and runs normalization, deterministic rules, and async AI calls concurrently **without holding database locks during LLM I/O**. Each task uses an independent short-lived DB session for atomic persistence and race-safe `conversation_id` deduplication.
-2. **Semantic AI + Deterministic Rules**: `LocalContextualAnalyzer` (`voiceguard-contextual-v2`) evaluates agent clauses for negation scope (e.g., `"I cannot guarantee approval"` is safe), conditional qualifiers, indirect loan/financial promises, and customer-vs-agent attribution. `OpenAICompatibleAnalyzer` calls external LLMs when configured and validates JSON via Pydantic. `DeterministicPolicyEngine` remains an independent layer whose critical invariants cannot be overridden by AI.
-3. **Celery + Redis Background Queue**:
+2. **Pattern & Contextual AI + Deterministic Rules**: `LocalContextualAnalyzer` (`voiceguard-contextual-v2`) evaluates agent clauses using pattern and contextual heuristics for negation scope (e.g., `"I cannot guarantee approval"` is safe), mixed contrastive statements (`"I cannot guarantee approval, but your loan will definitely be approved"`), conditional qualifiers, indirect loan/financial assurances, and customer-vs-agent speaker attribution. `OpenAICompatibleAnalyzer` calls external LLMs when configured and validates JSON via Pydantic. `DeterministicPolicyEngine` remains an independent layer whose critical invariants cannot be overridden by AI.
+3. **Celery + Redis Background Queue & Atomic Job Claiming**:
    - `POST /api/conversations/submit` and `POST /api/conversations/upload-async` validate input, persist `PENDING` records, and return `202 Accepted` immediately.
-   - Celery workers (`app/workers/tasks.py`) transition jobs `PENDING -> PROCESSING -> COMPLETED | FAILED` with automatic exponential-backoff retries, soft/hard task timeouts, and duplicate job prevention.
+   - Celery workers (`app/workers/tasks.py`) use an atomic conditional SQL `UPDATE ... WHERE processing_status IN ('PENDING', 'FAILED')` to claim jobs across worker processes, preventing duplicate execution on concurrent delivery.
+   - Workers transition `PENDING -> PROCESSING -> COMPLETED | FAILED` with automatic exponential-backoff retries (`max_retries=3`), soft/hard task timeouts (`45s`/`60s`), and `task_acks_late=True` crash safety.
    - Track status via `GET /api/jobs/status`, `GET /api/audits/{id}/status`, and `POST /api/audits/{id}/retry`, or directly in the React dashboard.
 
 See [docs/architecture.md](docs/architecture.md) for full details.
@@ -129,16 +130,16 @@ Click **Load Synthetic Demo Dataset** in the UI Overview/Settings page or call `
 
 ## 11. Testing & Benchmark Commands
 ```bash
-# Backend tests (21 tests: invariants, adversarial, API, concurrency)
+# Backend tests (invariants, adversarial, concurrency, atomic queue, semantic/contextual AI, API)
 backend/.venv/Scripts/pytest.exe tests/backend -v
 
-# Frontend tests (3 tests: empty state, error state, Zod form validation)
+# Frontend tests (Vitest + React Testing Library)
 cd frontend && npm test
 
-# Empirical benchmark (500 synthetic conversations)
+# Empirical benchmark (500 sequential + 200 parallel-batch synthetic conversations)
 backend/.venv/Scripts/python.exe benchmarks/benchmark.py 500
 ```
 
 ## 12. Known Limitations & Future Improvements
-- **Limitations**: Evaluates text transcripts (not raw audio); deterministic rules use regex + structural checks; external LLM calls add network latency.
-- **Future Improvements**: Streaming ASR ingestion, Redis/Celery worker queues for 10x+ horizontal scaling, semantic embedding policy matching, and role-based access control.
+- **Limitations**: Evaluates text transcripts (not raw audio); deterministic rules and the local fallback analyzer use pattern/clause heuristics rather than full neural semantic understanding; external LLM calls add network latency; `docker` and `redis-server` are required for multi-container Celery/Redis execution (local dev without Redis falls back to `FastAPI BackgroundTasks`).
+- **Future Improvements**: Streaming ASR audio ingestion, embedding-based/fine-tuned local semantic classifiers, dead-letter queue alerting, and role-based access control (RBAC).

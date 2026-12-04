@@ -66,18 +66,29 @@ class BaseAIAnalyzer(ABC):
 
 
 class LocalContextualAnalyzer(BaseAIAnalyzer):
-    """Clause-level semantic and contextual analyzer used as a zero-dependency fallback.
+    """Clause-level pattern and contextual heuristic analyzer used as a fallback.
 
-    Evaluates agent turns sentence-by-sentence while accounting for:
+    Note: This is a deterministic pattern- and clause-based heuristic analyzer,
+    not full neural semantic understanding. It evaluates agent turns clause-by-clause
+    while accounting for:
     - Negation scope (e.g., "I cannot guarantee your loan approval" is safe).
+    - Contrastive mixed statements (e.g., "I cannot guarantee approval, but your
+      loan will definitely be approved" still flags the second clause).
     - Conditional/underwriting qualifiers ("subject to eligibility").
     - Indirect certainty and paraphrased loan/financial promises.
-    - Multi-turn customer-vs-agent attribution.
+    - Multi-turn customer-vs-agent speaker attribution.
     """
 
     MODEL_NAME = "voiceguard-contextual-v2"
 
-    _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|;\s*")
+    _SENTENCE_SPLIT = re.compile(
+        r"(?<=[.!?])\s+|;\s*|,\s*(?:but|however|yet|though|although|nevertheless)\s+|\s+(?:but|however|yet)\s+",
+        flags=re.IGNORECASE,
+    )
+    _ECHO_ATTRIBUTION = re.compile(
+        r"\b(?:you\s+(?:said|mentioned|asked|claimed|stated)|as\s+you\s+(?:noted|mentioned))\b",
+        flags=re.IGNORECASE,
+    )
 
     # Negations that cancel a promise/guarantee in the same clause
     _PROMISE_NEGATION = re.compile(
@@ -190,6 +201,9 @@ class LocalContextualAnalyzer(BaseAIAnalyzer):
         )
 
         for clause in clauses:
+            if self._ECHO_ATTRIBUTION.search(clause):
+                continue
+
             # 1. Zero-rejection idiom (e.g., "absolutely no possibility of rejection")
             if self._ZERO_REJECTION_IDIOM.search(clause) and (turn_mentions_loan or conv_mentions_approval):
                 return AIFindingItem(
@@ -329,9 +343,9 @@ class LocalContextualAnalyzer(BaseAIAnalyzer):
         is_safe = len(findings) == 0
         confidence = 0.87 if not is_safe else 0.82
         summary = (
-            f"Contextual semantic analysis identified {len(findings)} potential violation(s)."
+            f"Contextual heuristic analysis identified {len(findings)} potential violation(s)."
             if findings
-            else "Contextual semantic analysis found no policy violations."
+            else "Contextual heuristic analysis found no policy violations."
         )
 
         return AIAnalysisResult(
