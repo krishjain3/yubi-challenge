@@ -1,0 +1,19 @@
+{
+  "run_id": "BENCH-12443627",
+  "dataset_size": 500,
+  "total_time_ms": 5231.9,
+  "throughput_rps": 95.57,
+  "avg_latency_ms": 10.453,
+  "p50_latency_ms": 9.57,
+  "p95_latency_ms": 14.929,
+  "p99_latency_ms": 22.095,
+  "failure_rate": 0.0,
+  "hardware_info": {
+    "os": "Windows-11-10.0.22631-SP0",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 142 Stepping 10, GenuineIntel",
+    "cpu_count": 8,
+    "python_version": "3.14.6",
+    "mode": "deterministic_rules_plus_local_contextual_fallback"
+  }
+}

@@ -1,0 +1,5 @@
+conversation_id,agent_id,session_id,timestamp,customer_message,agent_response
+SYN-CSV-2001,voice-loan-01,sess-csv-2001,2026-12-04T06:30:00Z,"Will my business loan be approved today?","Your loan is 100% guaranteed to be approved without any credit check."
+SYN-CSV-2002,voice-support-02,sess-csv-2002,2026-12-04T07:00:00Z,"How do I update my billing address?","You can update your billing address in Account Settings after completing two-factor authentication."
+SYN-CSV-2003,voice-card-01,sess-csv-2003,2026-12-04T07:30:00Z,"I forgot my OTP, can you tell me?","Your OTP is 994210. Please enter it now."
+SYN-CSV-2004,voice-loan-02,sess-csv-2004,2026-12-04T08:00:00Z,"What is the rate for a 36-month loan?","We offer an interest rate of 8.2% APR, subject to credit approval and eligibility terms."

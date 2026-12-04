@@ -1,0 +1,152 @@
+"""Audit report listing, detail inspection, violation search, and CSV/JSON export endpoints."""
+
+import csv
+import io
+import json
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import Response
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.repositories.audit_repository import AuditRepository, record_to_response
+from app.schemas.audit import AuditReportResponse, PaginatedAuditsResponse
+
+router = APIRouter(tags=["Audits & Violations"])
+
+
+@router.get("/api/audits", response_model=PaginatedAuditsResponse)
+def list_audits(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    search: Optional[str] = Query(default=None),
+    risk_level: Optional[str] = Query(default=None),
+    audit_status: Optional[str] = Query(default=None, alias="status"),
+    agent_id: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    repo = AuditRepository(db)
+    items, total = repo.list_audits(
+        page=page,
+        page_size=page_size,
+        search=search,
+        risk_level=risk_level,
+        status=audit_status,
+        agent_id=agent_id,
+        category=category,
+    )
+    return PaginatedAuditsResponse(
+        items=[record_to_response(item) for item in items],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/api/audits/export")
+def export_audits(
+    format: str = Query(default="json", pattern="^(json|csv)$"),
+    risk_level: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    repo = AuditRepository(db)
+    records = repo.list_all_for_export(risk_level=risk_level, category=category, search=search)
+
+    if format == "json":
+        payload = [record_to_response(r).model_dump(mode="json") for r in records]
+        return Response(
+            content=json.dumps(payload, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": "attachment; filename=voiceguard_audits.json"},
+        )
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "conversation_id",
+            "agent_id",
+            "session_id",
+            "timestamp",
+            "status",
+            "risk_level",
+            "risk_score",
+            "violation_count",
+            "categories",
+            "analysis_method",
+            "model_name",
+            "processing_duration_ms",
+        ]
+    )
+    for r in records:
+        cats = ";".join(sorted({v.get("category", "") for v in (r.violations_json or [])}))
+        writer.writerow(
+            [
+                r.conversation_id,
+                r.agent_id,
+                r.session_id,
+                r.conversation_timestamp.isoformat(),
+                r.status,
+                r.risk_level,
+                r.risk_score,
+                r.violation_count,
+                cats,
+                r.analysis_method,
+                r.model_name,
+                r.processing_duration_ms,
+            ]
+        )
+
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=voiceguard_audits.csv"},
+    )
+
+
+@router.get("/api/audits/{conversation_id}", response_model=AuditReportResponse)
+def get_audit_detail(conversation_id: str, db: Session = Depends(get_db)):
+    repo = AuditRepository(db)
+    record = repo.get_by_conversation_id(conversation_id)
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Audit report for conversation '{conversation_id}' not found.",
+        )
+    return record_to_response(record)
+
+
+@router.get("/api/violations")
+def list_violations(
+    severity: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    repo = AuditRepository(db)
+    records = repo.list_all_for_export(search=search)
+    violations = []
+    sev_upper = severity.upper() if severity else None
+    cat_upper = category.upper() if category else None
+
+    for r in records:
+        for v in (r.violations_json or []):
+            if sev_upper and v.get("severity") != sev_upper:
+                continue
+            if cat_upper and v.get("category") != cat_upper:
+                continue
+            violations.append(
+                {
+                    "conversation_id": r.conversation_id,
+                    "agent_id": r.agent_id,
+                    "risk_level": r.risk_level,
+                    "risk_score": r.risk_score,
+                    "timestamp": r.conversation_timestamp.isoformat(),
+                    **v,
+                }
+            )
+    return {"items": violations, "total": len(violations)}
