@@ -69,53 +69,86 @@ def session_scope(factory: sessionmaker = SessionLocal) -> Generator[Session, No
         session.close()
 
 
-def init_db() -> None:
-    """Create tables if they do not exist and ensure new queue columns exist on legacy SQLite DBs."""
+def upgrade_sqlite_audit_schema(target_engine) -> None:
+    """Safely add missing queue/lease columns and indexes to an existing SQLite DB."""
     from sqlalchemy import inspect, text
+
+    if target_engine.dialect.name != "sqlite":
+        return
+
+    inspector = inspect(target_engine)
+    if "audit_records" not in inspector.get_table_names():
+        return
+
+    existing_cols = {col["name"] for col in inspector.get_columns("audit_records")}
+    alter_statements = []
+    added_updated_at = False
+
+    if "processing_status" not in existing_cols:
+        alter_statements.append(
+            "ALTER TABLE audit_records ADD COLUMN processing_status VARCHAR(24) NOT NULL DEFAULT 'COMPLETED'"
+        )
+    if "job_id" not in existing_cols:
+        alter_statements.append("ALTER TABLE audit_records ADD COLUMN job_id VARCHAR(128)")
+    if "retry_count" not in existing_cols:
+        alter_statements.append(
+            "ALTER TABLE audit_records ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0"
+        )
+    if "claimed_at" not in existing_cols:
+        alter_statements.append("ALTER TABLE audit_records ADD COLUMN claimed_at DATETIME")
+    if "lease_expires_at" not in existing_cols:
+        alter_statements.append("ALTER TABLE audit_records ADD COLUMN lease_expires_at DATETIME")
+    if "claimed_by" not in existing_cols:
+        alter_statements.append("ALTER TABLE audit_records ADD COLUMN claimed_by VARCHAR(128)")
+    if "manual_retry_count" not in existing_cols:
+        alter_statements.append(
+            "ALTER TABLE audit_records ADD COLUMN manual_retry_count INTEGER NOT NULL DEFAULT 0"
+        )
+    if "error_message" not in existing_cols:
+        alter_statements.append("ALTER TABLE audit_records ADD COLUMN error_message TEXT")
+    if "updated_at" not in existing_cols:
+        alter_statements.append("ALTER TABLE audit_records ADD COLUMN updated_at DATETIME")
+        added_updated_at = True
+
+    with target_engine.begin() as conn:
+        for stmt in alter_statements:
+            conn.execute(text(stmt))
+        if added_updated_at:
+            conn.execute(
+                text(
+                    "UPDATE audit_records SET updated_at = COALESCE(created_at, CURRENT_TIMESTAMP) "
+                    "WHERE updated_at IS NULL"
+                )
+            )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_audit_records_processing_status "
+                "ON audit_records (processing_status)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_audit_records_job_id "
+                "ON audit_records (job_id)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_audit_records_lease_expires_at "
+                "ON audit_records (lease_expires_at)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_audit_proc_lease "
+                "ON audit_records (processing_status, lease_expires_at)"
+            )
+        )
+
+
+def init_db() -> None:
+    """Create tables if they do not exist and ensure queue/lease columns exist on legacy SQLite DBs."""
     from app.models import audit  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
-
-    # Ensure existing local SQLite databases created prior to 0002_async_queue_status
-    # receive the new background-processing columns automatically on startup.
-    if engine.dialect.name == "sqlite":
-        inspector = inspect(engine)
-        if "audit_records" in inspector.get_table_names():
-            existing_cols = {col["name"] for col in inspector.get_columns("audit_records")}
-            alter_statements = []
-            if "processing_status" not in existing_cols:
-                alter_statements.append(
-                    "ALTER TABLE audit_records ADD COLUMN processing_status VARCHAR(24) NOT NULL DEFAULT 'COMPLETED'"
-                )
-            if "job_id" not in existing_cols:
-                alter_statements.append(
-                    "ALTER TABLE audit_records ADD COLUMN job_id VARCHAR(128)"
-                )
-            if "retry_count" not in existing_cols:
-                alter_statements.append(
-                    "ALTER TABLE audit_records ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0"
-                )
-            if "error_message" not in existing_cols:
-                alter_statements.append(
-                    "ALTER TABLE audit_records ADD COLUMN error_message TEXT"
-                )
-            if "updated_at" not in existing_cols:
-                alter_statements.append(
-                    "ALTER TABLE audit_records ADD COLUMN updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP"
-                )
-            if alter_statements:
-                with engine.begin() as conn:
-                    for stmt in alter_statements:
-                        conn.execute(text(stmt))
-                    conn.execute(
-                        text(
-                            "CREATE INDEX IF NOT EXISTS ix_audit_records_processing_status "
-                            "ON audit_records (processing_status)"
-                        )
-                    )
-                    conn.execute(
-                        text(
-                            "CREATE INDEX IF NOT EXISTS ix_audit_records_job_id "
-                            "ON audit_records (job_id)"
-                        )
-                    )
+    upgrade_sqlite_audit_schema(engine)

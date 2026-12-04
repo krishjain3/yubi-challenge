@@ -27,7 +27,11 @@ class AuditRecord(Base):
     # Background processing lifecycle: PENDING | PROCESSING | COMPLETED | FAILED
     processing_status: Mapped[str] = mapped_column(String(24), default="COMPLETED", index=True, nullable=False)
     job_id: Mapped[Optional[str]] = mapped_column(String(128), index=True, nullable=True)
+    claimed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    lease_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True, nullable=True)
+    claimed_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    manual_retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Audit outcome
@@ -56,6 +60,7 @@ class AuditRecord(Base):
         Index("ix_audit_risk_created", "risk_level", "created_at"),
         Index("ix_audit_agent_risk", "agent_id", "risk_level"),
         Index("ix_audit_proc_status_created", "processing_status", "created_at"),
+        Index("ix_audit_proc_lease", "processing_status", "lease_expires_at"),
     )
 
 

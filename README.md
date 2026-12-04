@@ -30,11 +30,12 @@ Autonomous financial and enterprise voice agents can hallucinate unauthorized lo
 ## 4. System Architecture, Parallelism & Background Queue
 1. **Parallel Batch Processing**: `IngestionService` bounds concurrency with `asyncio.Semaphore` and runs normalization, deterministic rules, and async AI calls concurrently **without holding database locks during LLM I/O**. Each task uses an independent short-lived DB session for atomic persistence and race-safe `conversation_id` deduplication.
 2. **Pattern & Contextual AI + Deterministic Rules**: `LocalContextualAnalyzer` (`voiceguard-contextual-v2`) evaluates agent clauses using pattern and contextual heuristics for negation scope (e.g., `"I cannot guarantee approval"` is safe), mixed contrastive statements (`"I cannot guarantee approval, but your loan will definitely be approved"`), conditional qualifiers, indirect loan/financial assurances, and customer-vs-agent speaker attribution. `OpenAICompatibleAnalyzer` calls external LLMs when configured and validates JSON via Pydantic. `DeterministicPolicyEngine` remains an independent layer whose critical invariants cannot be overridden by AI.
-3. **Celery + Redis Background Queue & Atomic Job Claiming**:
+3. **Celery + Redis Background Queue, Job Leases & Safe Retries**:
    - `POST /api/conversations/submit` and `POST /api/conversations/upload-async` validate input, persist `PENDING` records, and return `202 Accepted` immediately.
-   - Celery workers (`app/workers/tasks.py`) use an atomic conditional SQL `UPDATE ... WHERE processing_status IN ('PENDING', 'FAILED')` to claim jobs across worker processes, preventing duplicate execution on concurrent delivery.
-   - Workers transition `PENDING -> PROCESSING -> COMPLETED | FAILED` with automatic exponential-backoff retries (`max_retries=3`), soft/hard task timeouts (`45s`/`60s`), and `task_acks_late=True` crash safety.
-   - Track status via `GET /api/jobs/status`, `GET /api/audits/{id}/status`, and `POST /api/audits/{id}/retry`, or directly in the React dashboard.
+   - Celery workers (`app/workers/tasks.py`) use an atomic conditional SQL `UPDATE` with a time-bounded lease (`JOB_LEASE_SECONDS`, default `90s`): `WHERE processing_status = 'PENDING' OR (processing_status = 'PROCESSING' AND lease_expires_at < now)`. Active workers with valid leases cannot lose ownership, while crashed workers' expired leases are safely recovered.
+   - Final completion is guarded by `claimed_by == claim_token` so stale workers cannot overwrite recovered results.
+   - Automatic Celery retries (`retry_count`, up to `CELERY_MAX_RETRIES=3`) are tracked separately from manual retries (`manual_retry_count`, up to `MAX_MANUAL_RETRIES=5`). Only `FAILED` jobs can be manually retried (`PROCESSING`/`COMPLETED`/`PENDING` return `409 Conflict`).
+   - Track status via `GET /api/jobs/status`, `GET /api/audits/{id}/status`, `POST /api/audits/{id}/retry`, and `POST /api/jobs/recover-expired`, or directly in the React dashboard.
 
 See [docs/architecture.md](docs/architecture.md) for full details.
 

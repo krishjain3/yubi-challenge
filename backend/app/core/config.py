@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     CELERY_TASK_TIME_LIMIT: int = 60
     CELERY_TASK_SOFT_TIME_LIMIT: int = 45
     CELERY_MAX_RETRIES: int = 3
+    JOB_LEASE_SECONDS: int = 90
+    MAX_MANUAL_RETRIES: int = 5
 
     # Optional external LLM provider (OpenAI-compatible)
     VOICEGUARD_LLM_API_KEY: str = ""

@@ -30,6 +30,7 @@ export function AuditsPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [procStatusFilter, setProcStatusFilter] = useState("");
   const [queueSummary, setQueueSummary] = useState<QueueStatusSummary | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,11 +66,15 @@ export function AuditsPage() {
   }, [page, riskLevel, statusFilter, procStatusFilter]);
 
   const handleRetry = async (conversationId: string) => {
+    setRetryingId(conversationId);
+    setError(null);
     try {
       await voiceguardApi.retryAudit(conversationId);
       await fetchAudits();
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to retry job"));
+    } finally {
+      setRetryingId(null);
     }
   };
 
@@ -224,6 +229,7 @@ export function AuditsPage() {
                     </td>
                     <td className="py-3 px-4">
                       <span
+                        title={item.error_message || undefined}
                         className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${processingBadgeClass(
                           item.processing_status
                         )}`}
@@ -237,9 +243,11 @@ export function AuditsPage() {
                       {item.processing_status === "FAILED" && (
                         <button
                           onClick={() => handleRetry(item.conversation_id)}
-                          className="inline-flex items-center gap-1 text-amber-400 hover:underline font-medium"
+                          disabled={retryingId === item.conversation_id}
+                          className="inline-flex items-center gap-1 text-amber-400 hover:underline font-medium disabled:opacity-50"
                         >
-                          <RotateCcw className="w-3 h-3" /> Retry
+                          <RotateCcw className="w-3 h-3" />
+                          {retryingId === item.conversation_id ? "Retrying..." : "Retry"}
                         </button>
                       )}
                       <Link

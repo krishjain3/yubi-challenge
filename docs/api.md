@@ -15,8 +15,9 @@ Base URL: `http://localhost:8000` (or via Vite/Nginx `/api` proxy)
 
 ## Background Job Status & Retries
 - `GET /api/jobs/status` — Returns aggregated counts (`pending`, `processing`, `completed`, `failed`, `total`).
-- `GET /api/audits/{conversation_id}/status` — Returns `{conversation_id, job_id, processing_status, retry_count, error_message, risk_level, updated_at}`.
-- `POST /api/audits/{conversation_id}/retry` — Re-queues a `FAILED` conversation for background processing.
+- `GET /api/audits/{conversation_id}/status` — Returns `{conversation_id, job_id, processing_status, retry_count, manual_retry_count, claimed_at, lease_expires_at, error_message, risk_level, updated_at}`.
+- `POST /api/audits/{conversation_id}/retry` — Atomically re-queues a `FAILED` conversation (`409 Conflict` if `PROCESSING`, `PENDING`, or `COMPLETED`; `400 Bad Request` if `MAX_MANUAL_RETRIES` reached).
+- `POST /api/jobs/recover-expired` — Resets `PROCESSING` jobs with expired leases back to `PENDING` and re-dispatches them.
 
 ## Audit Reports & Violations
 - `GET /api/audits` — Paginated audit reports (`page`, `page_size`, `search`, `risk_level`, `status`, `agent_id`, `category`).

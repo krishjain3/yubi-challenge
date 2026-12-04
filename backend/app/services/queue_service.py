@@ -1,9 +1,10 @@
-"""Queue submission service bridging FastAPI endpoints and Celery/Redis workers."""
+"""Queue submission, safe manual retry, and lease recovery service."""
 
 import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import BackgroundTasks
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,7 +15,19 @@ from app.models.audit import AuditRecord
 from app.repositories.audit_repository import AuditRepository
 from app.schemas.audit import AsyncBatchResponse, JobSubmitResponse
 from app.services.normalizer import ConversationValidationError, normalize_conversation
-from app.workers.tasks import execute_audit_job, process_audit_job
+from app.workers.tasks import (
+    execute_audit_job,
+    find_and_reset_expired_leases,
+    process_audit_job,
+)
+
+
+class InvalidRetryError(ValueError):
+    """Raised when a manual retry is requested for a non-FAILED or capped conversation."""
+
+    def __init__(self, message: str, status_code: int = 409):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class QueueService:
@@ -132,7 +145,6 @@ class QueueService:
 
         job_id = self._dispatch_job(normalized.conversation_id, background_tasks=background_tasks)
 
-        # Store job_id on the PENDING record if not already updated by eager execution
         session = self.session_factory()
         try:
             repo = AuditRepository(session)
@@ -189,22 +201,58 @@ class QueueService:
         conversation_id: str,
         background_tasks: Optional[BackgroundTasks] = None,
     ) -> Optional[JobSubmitResponse]:
+        """Atomically transition ONLY a FAILED conversation to PENDING and enqueue it."""
         session = self.session_factory()
         try:
             repo = AuditRepository(session)
-            rec = repo.get_by_conversation_id(conversation_id)
-            if rec is None:
+            current = repo.get_by_conversation_id(conversation_id)
+            if current is None:
                 return None
-            if rec.processing_status == "COMPLETED":
-                return JobSubmitResponse(
-                    conversation_id=rec.conversation_id,
-                    job_id=rec.job_id,
-                    processing_status="COMPLETED",
-                    duplicate=True,
+
+            stmt = (
+                update(AuditRecord)
+                .where(
+                    AuditRecord.conversation_id == conversation_id,
+                    AuditRecord.processing_status == "FAILED",
+                    AuditRecord.manual_retry_count < self.settings.MAX_MANUAL_RETRIES,
                 )
-            rec.processing_status = "PENDING"
-            rec.error_message = None
+                .values(
+                    processing_status="PENDING",
+                    manual_retry_count=AuditRecord.manual_retry_count + 1,
+                    claimed_at=None,
+                    lease_expires_at=None,
+                    claimed_by=None,
+                    error_message=None,
+                )
+            )
+            res = session.execute(stmt)
             session.commit()
+
+            if res.rowcount == 0:
+                # Refresh to inspect exact reason atomic transition did not apply
+                session.expire_all()
+                latest = repo.get_by_conversation_id(conversation_id)
+                if latest is None:
+                    return None
+                if latest.processing_status == "PROCESSING":
+                    raise InvalidRetryError(
+                        f"Cannot retry conversation '{conversation_id}' while it is actively PROCESSING.",
+                        status_code=409,
+                    )
+                if latest.processing_status == "PENDING":
+                    raise InvalidRetryError(
+                        f"Conversation '{conversation_id}' is already PENDING in the queue.",
+                        status_code=409,
+                    )
+                if latest.processing_status == "COMPLETED":
+                    raise InvalidRetryError(
+                        f"Conversation '{conversation_id}' is already COMPLETED and cannot be retried.",
+                        status_code=409,
+                    )
+                raise InvalidRetryError(
+                    f"Maximum manual retry limit ({self.settings.MAX_MANUAL_RETRIES}) reached for '{conversation_id}'.",
+                    status_code=400,
+                )
         finally:
             session.close()
 
@@ -215,3 +263,17 @@ class QueueService:
             processing_status="PENDING",
             duplicate=False,
         )
+
+    def recover_expired_jobs(
+        self,
+        background_tasks: Optional[BackgroundTasks] = None,
+        limit: int = 100,
+    ) -> List[str]:
+        """Reset expired PROCESSING leases to PENDING and re-dispatch them."""
+        recovered_ids = find_and_reset_expired_leases(
+            session_factory=self.session_factory,
+            limit=limit,
+        )
+        for cid in recovered_ids:
+            self._dispatch_job(cid, background_tasks=background_tasks)
+        return recovered_ids

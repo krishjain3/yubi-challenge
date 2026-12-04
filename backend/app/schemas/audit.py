@@ -72,7 +72,10 @@ class AuditReportResponse(BaseModel):
     timestamp: datetime
     processing_status: ProcessingStatus = "COMPLETED"
     job_id: Optional[str] = None
+    claimed_at: Optional[datetime] = None
+    lease_expires_at: Optional[datetime] = None
     retry_count: int = 0
+    manual_retry_count: int = 0
     error_message: Optional[str] = None
     status: AuditStatus
     risk_level: RiskLevel
@@ -130,6 +133,9 @@ class AuditStatusResponse(BaseModel):
     job_id: Optional[str] = None
     processing_status: ProcessingStatus
     retry_count: int
+    manual_retry_count: int = 0
+    claimed_at: Optional[datetime] = None
+    lease_expires_at: Optional[datetime] = None
     error_message: Optional[str] = None
     risk_level: Optional[RiskLevel] = None
     updated_at: datetime

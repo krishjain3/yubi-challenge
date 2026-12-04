@@ -20,7 +20,7 @@ Measured on Windows 11 (AMD64, 8 vCPUs, Python 3.14.6, SQLite, deterministic rul
 
 ## Current Queue & Concurrency Architecture
 - **Non-Blocking Async Ingestion**: `POST /api/conversations/submit` and `POST /api/conversations/upload-async` persist `PENDING` records and enqueue Celery jobs to **Redis**, returning `202 Accepted` immediately.
-- **Stateless Celery Workers**: Multiple worker processes consume jobs with `worker_prefetch_multiplier=1`, `task_acks_late=True`, and atomic SQL conditional updates (`WHERE processing_status IN ('PENDING', 'FAILED')`) so concurrent workers never double-process the same conversation.
+- **Stateless Celery Workers & Crash Recovery**: Multiple worker processes consume jobs with `worker_prefetch_multiplier=1`, `task_acks_late=True`, and atomic SQL lease claiming (`WHERE processing_status = 'PENDING' OR (processing_status = 'PROCESSING' AND lease_expires_at < now)`). Active workers retain ownership while their lease is valid, crashed workers' expired leases are recoverable, and stale completions are rejected via `claimed_by == claim_token`.
 - **Lock-Free AI Analysis**: Synchronous batch processing (`IngestionService`) runs normalization, deterministic rules, and async AI calls concurrently without holding database locks during LLM HTTP I/O.
 
 ## Measured Limitations & Bottlenecks at 10x Workload

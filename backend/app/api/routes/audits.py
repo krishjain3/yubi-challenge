@@ -18,7 +18,7 @@ from app.schemas.audit import (
     PaginatedAuditsResponse,
     QueueStatusSummary,
 )
-from app.services.queue_service import QueueService
+from app.services.queue_service import InvalidRetryError, QueueService
 
 router = APIRouter(tags=["Audits & Violations"])
 
@@ -143,6 +143,9 @@ def get_audit_processing_status(conversation_id: str, db: Session = Depends(get_
         job_id=record.job_id,
         processing_status=record.processing_status,  # type: ignore[arg-type]
         retry_count=record.retry_count,
+        manual_retry_count=record.manual_retry_count,
+        claimed_at=record.claimed_at,
+        lease_expires_at=record.lease_expires_at,
         error_message=record.error_message,
         risk_level=record.risk_level if record.processing_status == "COMPLETED" else None,  # type: ignore[arg-type]
         updated_at=record.updated_at,
@@ -156,13 +159,26 @@ def retry_audit_job(
     db: Session = Depends(get_db),
 ):
     queue_service = QueueService(db)
-    res = queue_service.retry_failed(conversation_id, background_tasks=background_tasks)
+    try:
+        res = queue_service.retry_failed(conversation_id, background_tasks=background_tasks)
+    except InvalidRetryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     if res is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Conversation '{conversation_id}' not found.",
         )
     return res
+
+
+@router.post("/api/jobs/recover-expired")
+def recover_expired_jobs_endpoint(
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """Recover PROCESSING jobs whose worker lease has expired."""
+    recovered = QueueService(db).recover_expired_jobs(background_tasks=background_tasks)
+    return {"recovered_count": len(recovered), "conversation_ids": recovered}
 
 
 @router.get("/api/jobs/status", response_model=QueueStatusSummary)

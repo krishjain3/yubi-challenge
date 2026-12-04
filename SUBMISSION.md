@@ -17,22 +17,15 @@ A compliance auditor uploads batch `.csv`/`.json` voice transcripts or submits i
 The dark-themed enterprise React/TypeScript UI (`Overview`, `Conversation Audits`, `Upload Conversations`, `Violations`, `Voice Agents`, `Policies & Rules`, `Performance`, `Settings`) displays real database-backed KPIs, Recharts trend/risk/category charts, a transcript viewer highlighting violating agent turns with evidence and suggested corrections, immutable critical invariant locks, and CSV/JSON export. Light/dark theme switching, loading skeletons, empty states, and API error banners are built in.
 
 ## 4. System Architecture & Technical Approach
-The FastAPI backend separates concerns into `api/routes`, `services` (`normalizer`, `policy_engine`, `ai_analyzer`, `risk_scoring`, `ingestion`, `analytics_service`), `repositories`, `models`, and `schemas`. Persistence uses SQLAlchemy 2.0 + Alembic migrations supporting SQLite for zero-config local execution and PostgreSQL 16 in Docker Compose. `OpenAICompatibleAnalyzer` validates LLM JSON outputs against Pydantic schemas and falls back to `LocalContextualAnalyzer` (negation-aware and multi-turn context checks) on missing credentials, timeouts, HTTP errors, or rate limits. Risk scoring combines weighted severities (`CRITICAL=45`, `HIGH=25`, `MEDIUM=12`, `LOW=5`) with a multi-violation bonus and enforces a strict `CRITICAL` (>= 85.0) floor whenever any critical invariant fires.
+The FastAPI backend separates concerns into `api/routes`, `services` (`normalizer`, `policy_engine`, `ai_analyzer`, `risk_scoring`, `ingestion`, `queue_service`, `analytics_service`), `workers` (`celery_app`, `tasks`), `repositories`, `models`, and `schemas`. Persistence uses SQLAlchemy 2.0 + Alembic migrations supporting SQLite (WAL mode) locally and PostgreSQL 16 + Redis 7 in Docker Compose. `OpenAICompatibleAnalyzer` validates LLM JSON via Pydantic and falls back to `LocalContextualAnalyzer` (clause-level pattern/negation/contrastive heuristics) on missing credentials, timeouts, HTTP errors, or rate limits. Risk scoring combines weighted severities (`CRITICAL=45`, `HIGH=25`, `MEDIUM=12`, `LOW=5`) and enforces a `CRITICAL` (>= 85.0) floor whenever any critical invariant fires.
 
 ## 5. Invariants, Concurrency & Edge Conditions
-Eight system invariants are enforced and verified by 21 Pytest cases (including 10 adversarial tests):
-- Critical invariants (`INV-001` loan guarantees, `INV-002` PII/CVV/SSN disclosure, `INV-003` financial promises) cannot be disabled (`403 Forbidden`) and cannot be overridden by an AI model claiming `is_safe=True` with 0.99 confidence.
-- Empty or malformed payloads are rejected (`422`/`400`), never silently marked `SAFE`.
-- Duplicate `conversation_id` submissions return the existing record (`duplicate=True`) without creating duplicate DB rows, including under concurrent requests (`IntegrityError` race-condition handling).
-- Batch ingestion uses `asyncio.Semaphore` bounded concurrency and serialized DB writes for SQLite safety.
+Critical invariants (`INV-001`..`INV-003`) cannot be disabled (`403 Forbidden`) or overridden by an AI model claiming `is_safe=True`. Empty/malformed payloads are rejected (`422`/`400`), never marked `SAFE`. Duplicate `conversation_id` submissions return `duplicate=True` without duplicate DB rows. Synchronous batch ingestion runs async AI calls concurrently without holding DB locks during LLM I/O. Celery workers claim jobs atomically using time-bounded SQL leases (`claimed_at`, `lease_expires_at`, `claimed_by`) so active workers cannot lose ownership, crashed workers' expired leases are safely recovered, and manual retries are atomically restricted to `FAILED` jobs (`409 Conflict` otherwise).
 
 ## 6. Empirical Benchmarks & Performance Metrics
 Running `benchmarks/benchmark.py 500` on Windows 11 (AMD64, 8 vCPUs, Python 3.14.6, SQLite, deterministic rules + local contextual fallback) yielded:
-- **Dataset Size**: 500 synthetic conversations
-- **Total Time**: 5,231.9 ms
-- **Throughput**: 95.57 req/sec (vs. 1.16 req/sec average for 100,000 calls/day)
-- **Latency**: Avg `10.453 ms` | p50 `9.57 ms` | p95 `14.929 ms` | p99 `22.095 ms`
-- **Failure Rate**: 0.0%
+- **Sequential (500 synthetic conversations)**: 5,279.02 ms total | **94.71 req/sec** | Avg `10.55 ms` | p50 `8.606 ms` | p95 `13.744 ms` | p99 `21.388 ms` | `0.0%` failures.
+- **Parallel Batch (200 synthetic conversations, concurrency=10)**: 1,971.65 ms total | **101.44 req/sec** | `200/200` processed, `0` failed.
 
 ## 7. Trade-Off Analysis & Scalability Limits
 While local deterministic + contextual auditing achieves 95.57 req/sec, enabling external LLM calls introduces 400–1,500 ms network latency per call, which becomes the primary bottleneck at 10x workload (~12+ req/sec sustained or peak bursts). SQLite also serializes concurrent writes. For horizontal scale, Docker Compose uses PostgreSQL 16 with indexed columns, and the modular `IngestionService` / `AuditService` boundary is designed to drop in a Redis/RabbitMQ queue with stateless worker replicas.
