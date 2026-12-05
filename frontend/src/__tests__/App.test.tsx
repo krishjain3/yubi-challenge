@@ -10,7 +10,9 @@ import { voiceguardApi } from "../services/api";
 
 vi.mock("../services/api", () => ({
   voiceguardApi: {
+    getHealth: vi.fn(),
     getOverview: vi.fn(),
+    getAgents: vi.fn(),
     getAudits: vi.fn(),
     getQueueStatus: vi.fn(),
     retryAudit: vi.fn(),
@@ -24,6 +26,7 @@ vi.mock("../services/api", () => ({
 describe("VoiceGuard Frontend Pages", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(voiceguardApi.getAgents).mockResolvedValue({ items: [], total: 0 });
   });
 
   it("renders LandingPage with full-screen hero, workflow steps, and dashboard CTAs", () => {

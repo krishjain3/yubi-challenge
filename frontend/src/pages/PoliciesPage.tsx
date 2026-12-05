@@ -46,11 +46,19 @@ export function PoliciesPage() {
   if (loading) return <LoadingState message="Loading deterministic invariants and policies..." />;
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-xl border border-tealaccent-500/25 bg-tealaccent-500/10 p-4 text-xs text-tealaccent-300 flex items-center gap-3">
-        <ShieldCheck className="w-5 h-5 shrink-0" />
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-2xl font-semibold tracking-tight text-white">Policies &amp; Rules</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Manage deterministic safety invariants and configurable compliance rules.
+        </p>
+      </div>
+
+      <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4 text-xs text-emerald-200 flex items-center gap-3">
+        <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-400" />
         <span>
-          Critical safety invariants (marked with a lock) are non-negotiable and cannot be disabled or overridden by an AI model.
+          Critical safety invariants (marked with a lock) are non-negotiable and cannot be
+          disabled or overridden by an AI model.
         </span>
       </div>
 
@@ -60,38 +68,39 @@ export function PoliciesPage() {
         {policies.map((rule) => (
           <div
             key={rule.rule_id}
-            className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            className="rounded-2xl border border-white/[0.08] bg-[#090F0C] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-emerald-400/25 transition-colors"
           >
-            <div className="space-y-1.5 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono font-semibold text-tealaccent-400">{rule.rule_id}</span>
-                <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">{rule.name}</span>
+            <div className="space-y-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-mono font-semibold text-emerald-400">{rule.rule_id}</span>
+                <span className="font-semibold text-sm text-white">{rule.name}</span>
                 <RiskBadge level={rule.severity} />
                 {rule.is_critical && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[10px] font-semibold">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[10px] font-semibold">
                     <Lock className="w-3 h-3" /> IMMUTABLE INVARIANT
                   </span>
                 )}
               </div>
-              <p className="text-slate-600 dark:text-slate-400">{rule.description}</p>
-              <p className="text-[11px] text-slate-500">
-                Category: <span className="font-mono">{rule.category}</span> · Correction: {rule.suggested_correction}
+              <p className="text-slate-300 leading-relaxed">{rule.description}</p>
+              <p className="text-[11px] text-slate-400">
+                Category: <span className="font-mono text-slate-300">{rule.category}</span> ·
+                Correction: {rule.suggested_correction}
               </p>
             </div>
 
             <div className="shrink-0">
               {rule.is_critical ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-midnight-700 text-xs text-slate-500 cursor-not-allowed">
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-white/[0.09] bg-[#060A08] text-xs text-slate-400 cursor-not-allowed">
                   <Lock className="w-3.5 h-3.5" /> Locked Active
                 </span>
               ) : (
                 <button
                   onClick={() => handleToggle(rule)}
                   disabled={updatingId === rule.rule_id}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-medium border transition ${
+                  className={`px-4 py-2 rounded-xl text-xs font-semibold border transition ${
                     rule.enabled
-                      ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
-                      : "border-slate-300 dark:border-midnight-700 text-slate-400 hover:bg-slate-100 dark:hover:bg-midnight-800"
+                      ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                      : "border-white/[0.1] bg-[#060A08] text-slate-400 hover:text-white hover:border-white/25"
                   }`}
                 >
                   {rule.enabled ? "Enabled" : "Disabled"}

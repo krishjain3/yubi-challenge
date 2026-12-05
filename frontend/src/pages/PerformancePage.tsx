@@ -33,9 +33,18 @@ export function PerformancePage() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-4 text-xs text-slate-600 dark:text-slate-400">
-        <strong>Scale Target Reference:</strong> 100,000 daily calls ≈ <strong>{metrics.daily_target_avg_rps} req/sec</strong> average.
-        Metrics below reflect <strong>actual measured</strong> processing durations from persisted audit records and recorded benchmark runs.
+      <div>
+        <h2 className="text-2xl font-semibold tracking-tight text-white">Performance</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Measured audit processing latency, worker throughput, and empirical benchmark runs.
+        </p>
+      </div>
+
+      <div className="rounded-2xl border border-white/[0.08] bg-[#090F0C] p-4 text-xs text-slate-300">
+        <strong className="text-emerald-400">Scale Target Reference:</strong> 100,000 daily calls ≈{" "}
+        <strong className="font-mono text-white">{metrics.daily_target_avg_rps} req/sec</strong>{" "}
+        average. Metrics below reflect <strong className="text-white">actual measured</strong>{" "}
+        processing durations from persisted audit records and recorded benchmark runs.
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -69,39 +78,48 @@ export function PerformancePage() {
         />
       </div>
 
-      <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-5 space-y-4">
-        <h2 className="text-sm font-semibold">Empirical Benchmark Runs</h2>
+      <div className="rounded-2xl border border-white/[0.08] bg-[#090F0C] p-5 space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold text-white">Empirical Benchmark Runs</h3>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Persisted throughput and percentile latency measurements
+          </p>
+        </div>
+
         {metrics.benchmark_runs.length === 0 ? (
           <EmptyState
             title="No benchmark runs recorded yet"
-            description="Run 'python benchmarks/benchmark.py' to execute a synthetic workload and record p50/p95/p99 latency and throughput."
+            description="Execute a workload benchmark to record p50/p95/p99 latency and throughput measurements."
           />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-midnight-700">
+              <thead className="bg-[#060A08] text-slate-400 border-b border-white/[0.07]">
                 <tr>
-                  <th className="py-2.5 pr-3">Run ID</th>
-                  <th className="py-2.5 pr-3">Dataset Size</th>
-                  <th className="py-2.5 pr-3">Total Time</th>
-                  <th className="py-2.5 pr-3">Throughput</th>
-                  <th className="py-2.5 pr-3">Avg / p50 / p95 / p99 (ms)</th>
-                  <th className="py-2.5 pr-3">Failure Rate</th>
-                  <th className="py-2.5">Recorded</th>
+                  <th className="py-3 px-3 font-medium">Run ID</th>
+                  <th className="py-3 px-3 font-medium">Dataset Size</th>
+                  <th className="py-3 px-3 font-medium">Total Time</th>
+                  <th className="py-3 px-3 font-medium">Throughput</th>
+                  <th className="py-3 px-3 font-medium">Avg / p50 / p95 / p99 (ms)</th>
+                  <th className="py-3 px-3 font-medium">Failure Rate</th>
+                  <th className="py-3 px-3 font-medium">Recorded</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-midnight-700 font-mono">
+              <tbody className="divide-y divide-white/[0.06] font-mono">
                 {metrics.benchmark_runs.map((b) => (
-                  <tr key={b.run_id}>
-                    <td className="py-2.5 pr-3">{b.run_id}</td>
-                    <td className="py-2.5 pr-3">{b.dataset_size}</td>
-                    <td className="py-2.5 pr-3">{b.total_time_ms} ms</td>
-                    <td className="py-2.5 pr-3 text-tealaccent-400">{b.throughput_rps} req/s</td>
-                    <td className="py-2.5 pr-3">
-                      {b.avg_latency_ms} / {b.p50_latency_ms} / {b.p95_latency_ms} / {b.p99_latency_ms}
+                  <tr key={b.run_id} className="hover:bg-white/[0.025] transition-colors">
+                    <td className="py-3 px-3 text-white">{b.run_id}</td>
+                    <td className="py-3 px-3 text-slate-300">{b.dataset_size}</td>
+                    <td className="py-3 px-3 text-slate-300">{b.total_time_ms} ms</td>
+                    <td className="py-3 px-3 text-emerald-400">{b.throughput_rps} req/s</td>
+                    <td className="py-3 px-3 text-slate-200">
+                      {b.avg_latency_ms} / {b.p50_latency_ms} / {b.p95_latency_ms} /{" "}
+                      {b.p99_latency_ms}
                     </td>
-                    <td className="py-2.5 pr-3">{b.failure_rate}%</td>
-                    <td className="py-2.5 font-sans text-slate-500">{formatDateTime(b.created_at)}</td>
+                    <td className="py-3 px-3 text-slate-300">{b.failure_rate}%</td>
+                    <td className="py-3 px-3 font-sans text-slate-400">
+                      {formatDateTime(b.created_at)}
+                    </td>
                   </tr>
                 ))}
               </tbody>

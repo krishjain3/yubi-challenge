@@ -49,49 +49,58 @@ export function SettingsPage() {
 
   return (
     <div className="max-w-3xl space-y-6">
+      <div>
+        <h2 className="text-2xl font-semibold tracking-tight text-white">Settings</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Inspect backend runtime health, AI provider configuration, and demonstration data controls.
+        </p>
+      </div>
+
       {error && <ErrorBanner message={error} onRetry={loadHealth} />}
 
       {health && (
-        <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-6 space-y-4 text-xs">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#090F0C] p-6 space-y-4 text-xs">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">System Runtime Configuration</h2>
+            <h3 className="text-sm font-semibold text-white">System Runtime Configuration</h3>
             <button
               onClick={loadHealth}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-midnight-700 hover:bg-slate-100 dark:hover:bg-midnight-800"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-white/[0.09] text-slate-200 hover:border-emerald-400/35 hover:text-white transition"
             >
-              <RefreshCw className="w-3.5 h-3.5" /> Refresh
+              <RefreshCw className="w-3.5 h-3.5 text-emerald-400" /> Refresh
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono">
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-midnight-900">
-              <span className="text-slate-500 block font-sans">Service Status</span>
+            <div className="p-3.5 rounded-xl border border-white/[0.06] bg-[#060A08]">
+              <span className="text-slate-400 block font-sans mb-1">Service Status</span>
               <span className="text-emerald-400 font-semibold">{health.status}</span>
             </div>
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-midnight-900">
-              <span className="text-slate-500 block font-sans">Database</span>
-              <span>{health.database}</span>
+            <div className="p-3.5 rounded-xl border border-white/[0.06] bg-[#060A08]">
+              <span className="text-slate-400 block font-sans mb-1">Database</span>
+              <span className="text-slate-100">{health.database}</span>
             </div>
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-midnight-900">
-              <span className="text-slate-500 block font-sans">AI Analysis Mode</span>
-              <span>{health.ai_provider}</span>
+            <div className="p-3.5 rounded-xl border border-white/[0.06] bg-[#060A08]">
+              <span className="text-slate-400 block font-sans mb-1">AI Analysis Mode</span>
+              <span className="text-slate-100">{health.ai_provider}</span>
             </div>
-            <div className="p-3 rounded-lg bg-slate-50 dark:bg-midnight-900">
-              <span className="text-slate-500 block font-sans">Active Model</span>
-              <span>{health.llm_model}</span>
+            <div className="p-3.5 rounded-xl border border-white/[0.06] bg-[#060A08]">
+              <span className="text-slate-400 block font-sans mb-1">Active Model</span>
+              <span className="text-slate-100">{health.llm_model}</span>
             </div>
           </div>
         </div>
       )}
 
-      <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-6 space-y-3 text-xs">
-        <h2 className="text-sm font-semibold">Synthetic Demonstration Dataset</h2>
-        <p className="text-slate-500 dark:text-slate-400">
-          Load the 16-conversation synthetic dataset (containing compliant calls, critical invariant breaches, and multi-turn edge cases) into the database. Idempotent via conversation ID deduplication.
+      <div className="rounded-2xl border border-white/[0.08] bg-[#090F0C] p-6 space-y-3.5 text-xs">
+        <h3 className="text-sm font-semibold text-white">Synthetic Demonstration Dataset</h3>
+        <p className="text-slate-400 leading-relaxed">
+          Load the 16-conversation synthetic dataset (containing compliant calls, critical invariant
+          breaches, and multi-turn edge cases) into the database. Idempotent via conversation ID
+          deduplication.
         </p>
         <button
           onClick={handleLoadSample}
           disabled={loadingSample}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-tealaccent-600 hover:bg-tealaccent-500 text-white font-medium disabled:opacity-50"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#04110B] font-semibold transition disabled:opacity-50"
         >
           <Database className="w-4 h-4" />
           {loadingSample ? "Loading..." : "Load Synthetic Demo Dataset"}
