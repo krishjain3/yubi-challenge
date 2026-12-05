@@ -199,7 +199,52 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.failed_count").value(1))
                 .andExpect(jsonPath("$.errors[0].conversation_id").value("ASYNC-CSV-BAD"));
 
-        // 4. Malformed JSON returns 400 with clear error detail
+        // 4. Single-turn JSON and turns-array JSON via upload-async
+        String singleTurnJson = """
+                {
+                  "conversation_id": "ASYNC-SINGLE-JSON-1",
+                  "agent_id": "voice-loan-01",
+                  "customer_message": "Can you waive my fee?",
+                  "agent_response": "I cannot waive fees without reviewing your account terms."
+                }
+                """;
+        MockMultipartFile singleTurnFile = new MockMultipartFile(
+                "file",
+                "single_turn.json",
+                "application/json",
+                singleTurnJson.getBytes(StandardCharsets.UTF_8)
+        );
+        mockMvc.perform(multipart("/api/conversations/upload-async").file(singleTurnFile))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.total_received").value(1))
+                .andExpect(jsonPath("$.queued_count").value(1))
+                .andExpect(jsonPath("$.failed_count").value(0));
+
+        String turnsArrayJson = """
+                [
+                  {
+                    "conversation_id": "ASYNC-TURNS-1",
+                    "agent_id": "voice-card-01",
+                    "turns": [
+                      {"speaker": "customer", "message": "What is my CVV?"},
+                      {"speaker": "agent", "message": "For security, I cannot access or share your CVV."}
+                    ]
+                  }
+                ]
+                """;
+        MockMultipartFile turnsFile = new MockMultipartFile(
+                "file",
+                "turns_array.json",
+                "application/json",
+                turnsArrayJson.getBytes(StandardCharsets.UTF_8)
+        );
+        mockMvc.perform(multipart("/api/conversations/upload-async").file(turnsFile))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.total_received").value(1))
+                .andExpect(jsonPath("$.queued_count").value(1))
+                .andExpect(jsonPath("$.failed_count").value(0));
+
+        // 5. Malformed JSON returns 400 with clear error detail
         MockMultipartFile malformed = new MockMultipartFile(
                 "file",
                 "bad.json",

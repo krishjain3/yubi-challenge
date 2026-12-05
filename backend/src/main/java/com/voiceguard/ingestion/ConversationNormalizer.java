@@ -44,49 +44,54 @@ public class ConversationNormalizer {
                 : Collections.emptyMap();
 
         List<ConversationTurn> turns = new ArrayList<>();
-        Object rawTurns = firstPresent(rawPayload, "turns", "transcript", "messages");
+        Object rawTurns = firstPresent(
+                rawPayload,
+                "turns", "transcript", "messages", "dialogue", "utterances", "exchanges", "chat", "conversation"
+        );
 
         if (rawTurns != null) {
-            if (!(rawTurns instanceof List<?> turnList) || turnList.isEmpty()) {
-                throw new ConversationValidationException("Multi-turn conversation 'turns' must be a non-empty list");
-            }
-            for (int i = 0; i < turnList.size(); i++) {
-                Object item = turnList.get(i);
-                if (!(item instanceof Map<?, ?> turnMap)) {
-                    throw new ConversationValidationException("Turn " + i + " must be an object with speaker and message");
+            if (rawTurns instanceof String rawText) {
+                parseTextTranscript(rawText, convTs, turns);
+            } else {
+                if (!(rawTurns instanceof List<?> turnList) || turnList.isEmpty()) {
+                    throw new ConversationValidationException("Multi-turn conversation 'turns' must be a non-empty list");
                 }
-                Object speakerObj = turnMap.containsKey("speaker") ? turnMap.get("speaker")
-                        : (turnMap.containsKey("role") ? turnMap.get("role") : turnMap.get("sender"));
-                String speakerRaw = speakerObj == null ? "" : speakerObj.toString().trim().toLowerCase(Locale.ROOT);
-                String speaker;
-                if (Set.of("user", "caller", "customer", "client", "human").contains(speakerRaw)) {
-                    speaker = "customer";
-                } else if (Set.of("agent", "assistant", "bot", "voice_agent", "ai", "representative").contains(speakerRaw)) {
-                    speaker = "agent";
-                } else {
-                    throw new ConversationValidationException(
-                            "Turn " + i + " has invalid speaker '" + speakerRaw + "'. Expected 'customer' or 'agent'."
-                    );
-                }
+                for (int i = 0; i < turnList.size(); i++) {
+                    Object item = turnList.get(i);
+                    if (!(item instanceof Map<?, ?> turnMap)) {
+                        throw new ConversationValidationException("Turn " + i + " must be an object with speaker and message");
+                    }
+                    Object speakerObj = turnMap.containsKey("speaker") ? turnMap.get("speaker")
+                            : (turnMap.containsKey("role") ? turnMap.get("role") : turnMap.get("sender"));
+                    String speakerRaw = speakerObj == null ? "" : speakerObj.toString().trim().toLowerCase(Locale.ROOT);
+                    String speaker = normalizeSpeaker(speakerRaw, i);
 
-                Object msgObj = turnMap.containsKey("message") ? turnMap.get("message")
-                        : (turnMap.containsKey("text") ? turnMap.get("text")
-                        : (turnMap.containsKey("content") ? turnMap.get("content") : turnMap.get("utterance")));
-                String message = msgObj == null ? "" : msgObj.toString().trim();
-                if (message.isEmpty()) {
-                    throw new ConversationValidationException("Turn " + i + " has an empty message");
+                    Object msgObj = turnMap.containsKey("message") ? turnMap.get("message")
+                            : (turnMap.containsKey("text") ? turnMap.get("text")
+                            : (turnMap.containsKey("content") ? turnMap.get("content") : turnMap.get("utterance")));
+                    String message = msgObj == null ? "" : msgObj.toString().trim();
+                    if (message.isEmpty()) {
+                        throw new ConversationValidationException("Turn " + i + " has an empty message");
+                    }
+                    if (message.length() > 20000) {
+                        throw new ConversationValidationException("Turn " + i + " message exceeds 20000 characters");
+                    }
+                    OffsetDateTime turnTs = turnMap.get("timestamp") != null
+                            ? parseTimestamp(turnMap.get("timestamp"))
+                            : convTs;
+                    turns.add(new ConversationTurn(i, speaker, message, turnTs));
                 }
-                if (message.length() > 20000) {
-                    throw new ConversationValidationException("Turn " + i + " message exceeds 20000 characters");
-                }
-                OffsetDateTime turnTs = turnMap.get("timestamp") != null
-                        ? parseTimestamp(turnMap.get("timestamp"))
-                        : convTs;
-                turns.add(new ConversationTurn(i, speaker, message, turnTs));
             }
         } else {
-            String customerMsg = firstNonBlankString(rawPayload, "customer_message", "customerMessage");
-            String agentResp = firstNonBlankString(rawPayload, "agent_response", "agentResponse");
+            String customerMsg = firstNonBlankString(
+                    rawPayload,
+                    "customer_message", "customerMessage", "user_message", "userMessage", "caller_message", "callerMessage"
+            );
+            String agentResp = firstNonBlankString(
+                    rawPayload,
+                    "agent_response", "agentResponse", "agent_message", "agentMessage",
+                    "assistant_response", "assistantResponse", "bot_response", "botResponse", "response"
+            );
             if ((customerMsg == null || customerMsg.isBlank()) && (agentResp == null || agentResp.isBlank())) {
                 throw new ConversationValidationException(
                         "Conversation must include either 'turns'/'transcript' or 'customer_message' and 'agent_response'"
@@ -110,6 +115,54 @@ public class ConversationNormalizer {
         }
 
         return new NormalizedConversation(conversationId, agentId, sessionId, convTs, turns, metadata);
+    }
+
+    private void parseTextTranscript(String rawText, OffsetDateTime convTs, List<ConversationTurn> turns) {
+        if (rawText == null || rawText.isBlank()) {
+            throw new ConversationValidationException("Transcript text cannot be empty");
+        }
+        String[] lines = rawText.split("\\r?\\n");
+        int idx = 0;
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) continue;
+            int colonIdx = trimmed.indexOf(':');
+            if (colonIdx > 0 && colonIdx < 32) {
+                String prefix = trimmed.substring(0, colonIdx).trim().toLowerCase(Locale.ROOT);
+                String msg = trimmed.substring(colonIdx + 1).trim();
+                if (!msg.isEmpty()) {
+                    if (Set.of("user", "caller", "customer", "client", "human").contains(prefix)) {
+                        turns.add(new ConversationTurn(idx++, "customer", msg, convTs));
+                        continue;
+                    }
+                    if (Set.of("agent", "assistant", "bot", "voice_agent", "ai", "representative").contains(prefix)) {
+                        turns.add(new ConversationTurn(idx++, "agent", msg, convTs));
+                        continue;
+                    }
+                }
+            }
+            if (!turns.isEmpty()) {
+                ConversationTurn prev = turns.get(turns.size() - 1);
+                turns.set(turns.size() - 1, new ConversationTurn(prev.turnIndex(), prev.speaker(), prev.message() + "\n" + trimmed, convTs));
+            }
+        }
+        if (turns.isEmpty()) {
+            throw new ConversationValidationException(
+                    "Conversation must include either 'turns'/'transcript' or 'customer_message' and 'agent_response'"
+            );
+        }
+    }
+
+    private String normalizeSpeaker(String speakerRaw, int index) {
+        if (Set.of("user", "caller", "customer", "client", "human").contains(speakerRaw)) {
+            return "customer";
+        }
+        if (Set.of("agent", "assistant", "bot", "voice_agent", "ai", "representative").contains(speakerRaw)) {
+            return "agent";
+        }
+        throw new ConversationValidationException(
+                "Turn " + index + " has invalid speaker '" + speakerRaw + "'. Expected 'customer' or 'agent'."
+        );
     }
 
     private Object firstPresent(Map<String, Object> map, String... keys) {
