@@ -20,6 +20,8 @@ vi.mock("../services/api", () => ({
     uploadFile: vi.fn(),
     analyzeSingle: vi.fn(),
     getExportUrl: vi.fn(() => "/api/audits/export"),
+    uploadFileAsync: vi.fn(),
+    getAuditDetail: vi.fn(),
   },
 }));
 
@@ -191,6 +193,50 @@ describe("VoiceGuard Frontend Pages", () => {
       expect(voiceguardApi.analyzeSingle).toHaveBeenCalledTimes(1);
     });
     expect(await screen.findByText("CRITICAL")).toBeInTheDocument();
+  });
+
+  it("displays async upload counts and per-row errors on UploadPage", async () => {
+    const user = userEvent.setup();
+    vi.mocked(voiceguardApi.uploadFileAsync).mockResolvedValueOnce({
+      total_received: 2,
+      queued_count: 1,
+      duplicate_count: 0,
+      failed_count: 1,
+      jobs: [
+        {
+          conversation_id: "VG-ASYNC-1",
+          job_id: "job-123",
+          processing_status: "COMPLETED",
+          duplicate: false,
+        },
+      ],
+      errors: [
+        {
+          index: 1,
+          conversation_id: "VG-BAD-2",
+          error: "Missing or empty 'agent_response'",
+        },
+      ],
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <UploadPage />
+      </MemoryRouter>
+    );
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(['[{"conversation_id":"VG-ASYNC-1"}]'], "voiceguard_test_transcript.json", {
+      type: "application/json",
+    });
+    await user.upload(fileInput, file);
+    await user.click(screen.getByRole("button", { name: /Run Safety Audit/i }));
+
+    expect(await screen.findByText(/Partially Queued for Background Processing/i)).toBeInTheDocument();
+    expect(screen.getByText(/Received: 2/i)).toBeInTheDocument();
+    expect(screen.getByText(/Queued: 1/i)).toBeInTheDocument();
+    expect(screen.getByText(/Failed: 1/i)).toBeInTheDocument();
+    expect(screen.getByText(/Missing or empty 'agent_response'/i)).toBeInTheDocument();
   });
 
   it("shows Retry button only for FAILED jobs on AuditsPage and handles retry API error", async () => {

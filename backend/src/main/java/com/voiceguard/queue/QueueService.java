@@ -70,12 +70,14 @@ public class QueueService {
             return new JobSubmitResponse(rec.getConversationId(), rec.getJobId(), rec.getProcessingStatus(), true);
         }
 
+        String jobId = "job-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         AuditRecord pending = new AuditRecord();
         pending.setConversationId(normalized.conversationId());
         pending.setAgentId(normalized.agentId());
         pending.setSessionId(normalized.sessionId());
         pending.setConversationTimestamp(normalized.timestamp());
         pending.setProcessingStatus("PENDING");
+        pending.setJobId(jobId);
         pending.setStatus("pending");
         pending.setRiskLevel("SAFE");
         pending.setRiskScore(0.0);
@@ -100,15 +102,8 @@ public class QueueService {
             throw ex;
         }
 
-        String jobId = dispatchJob(normalized.conversationId());
-        txTemplate.executeWithoutResult(status -> auditRepo.findByConversationId(normalized.conversationId()).ifPresent(r -> {
-            if (r.getJobId() == null || r.getJobId().isBlank()) {
-                r.setJobId(jobId);
-                auditRepo.save(r);
-            }
-        }));
-
-        return new JobSubmitResponse(normalized.conversationId(), jobId, "PENDING", false);
+        String dispatchedJobId = dispatchJob(normalized.conversationId(), jobId);
+        return new JobSubmitResponse(normalized.conversationId(), dispatchedJobId, "PENDING", false);
     }
 
     public AsyncBatchResponse submitBatch(List<Map<String, Object>> rawRecords) {
@@ -128,9 +123,14 @@ public class QueueService {
                 if (job.duplicate()) duplicateCount++;
                 else queuedCount++;
             } catch (ConversationValidationException ex) {
+                log.warn("Batch async validation failed index={} conversation_id={} reason={}", i, convId, ex.getMessage());
                 errors.add(new BatchErrorItem(i, convId, ex.getMessage()));
             } catch (Exception ex) {
-                errors.add(new BatchErrorItem(i, convId, ex.getClass().getSimpleName()));
+                log.error("Batch async enqueue failed index={} conversation_id={}", i, convId, ex);
+                String msg = ex.getMessage() != null && !ex.getMessage().isBlank()
+                        ? ex.getClass().getSimpleName() + ": " + ex.getMessage()
+                        : ex.getClass().getSimpleName();
+                errors.add(new BatchErrorItem(i, convId, msg));
             }
         }
 
@@ -197,6 +197,10 @@ public class QueueService {
 
     public String dispatchJob(String conversationId) {
         String jobId = "job-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        return dispatchJob(conversationId, jobId);
+    }
+
+    public String dispatchJob(String conversationId, String jobId) {
         if (properties.getQueue().isRedisEnabled()) {
             try {
                 redisTemplate.opsForStream().add(
@@ -210,7 +214,9 @@ public class QueueService {
             }
         }
 
-        String localId = "local-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        String localId = (jobId != null && !jobId.isBlank())
+                ? jobId
+                : "local-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         workerExecutor.submit(() -> executeWithLocalRetry(conversationId, localId));
         return localId;
     }

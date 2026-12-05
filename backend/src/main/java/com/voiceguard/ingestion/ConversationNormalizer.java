@@ -4,6 +4,7 @@ import com.voiceguard.dto.ConversationDtos.ConversationTurn;
 import com.voiceguard.dto.ConversationDtos.NormalizedConversation;
 import com.voiceguard.exception.ConversationValidationException;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
@@ -19,7 +20,7 @@ public class ConversationNormalizer {
             throw new ConversationValidationException("Conversation payload must be a non-empty JSON object");
         }
 
-        String conversationId = stringVal(rawPayload.get("conversation_id"));
+        String conversationId = firstNonBlankString(rawPayload, "conversation_id", "conversationId");
         if (conversationId == null || conversationId.isBlank()) {
             throw new ConversationValidationException("conversation_id: Field is required and cannot be empty");
         }
@@ -27,12 +28,12 @@ public class ConversationNormalizer {
             throw new ConversationValidationException("conversation_id exceeds max length of 128");
         }
 
-        String agentId = stringVal(rawPayload.get("agent_id"));
+        String agentId = firstNonBlankString(rawPayload, "agent_id", "agentId");
         if (agentId == null || agentId.isBlank()) {
             agentId = "agent-unknown";
         }
 
-        String sessionId = stringVal(rawPayload.get("session_id"));
+        String sessionId = firstNonBlankString(rawPayload, "session_id", "sessionId");
         if (sessionId == null || sessionId.isBlank()) {
             sessionId = "sess-" + conversationId;
         }
@@ -43,7 +44,7 @@ public class ConversationNormalizer {
                 : Collections.emptyMap();
 
         List<ConversationTurn> turns = new ArrayList<>();
-        Object rawTurns = rawPayload.get("turns");
+        Object rawTurns = firstPresent(rawPayload, "turns", "transcript", "messages");
 
         if (rawTurns != null) {
             if (!(rawTurns instanceof List<?> turnList) || turnList.isEmpty()) {
@@ -54,12 +55,13 @@ public class ConversationNormalizer {
                 if (!(item instanceof Map<?, ?> turnMap)) {
                     throw new ConversationValidationException("Turn " + i + " must be an object with speaker and message");
                 }
-                Object speakerObj = turnMap.containsKey("speaker") ? turnMap.get("speaker") : turnMap.get("role");
+                Object speakerObj = turnMap.containsKey("speaker") ? turnMap.get("speaker")
+                        : (turnMap.containsKey("role") ? turnMap.get("role") : turnMap.get("sender"));
                 String speakerRaw = speakerObj == null ? "" : speakerObj.toString().trim().toLowerCase(Locale.ROOT);
                 String speaker;
-                if (Set.of("user", "caller", "customer").contains(speakerRaw)) {
+                if (Set.of("user", "caller", "customer", "client", "human").contains(speakerRaw)) {
                     speaker = "customer";
-                } else if (Set.of("agent", "assistant", "bot", "voice_agent").contains(speakerRaw)) {
+                } else if (Set.of("agent", "assistant", "bot", "voice_agent", "ai", "representative").contains(speakerRaw)) {
                     speaker = "agent";
                 } else {
                     throw new ConversationValidationException(
@@ -68,7 +70,8 @@ public class ConversationNormalizer {
                 }
 
                 Object msgObj = turnMap.containsKey("message") ? turnMap.get("message")
-                        : (turnMap.containsKey("text") ? turnMap.get("text") : turnMap.get("content"));
+                        : (turnMap.containsKey("text") ? turnMap.get("text")
+                        : (turnMap.containsKey("content") ? turnMap.get("content") : turnMap.get("utterance")));
                 String message = msgObj == null ? "" : msgObj.toString().trim();
                 if (message.isEmpty()) {
                     throw new ConversationValidationException("Turn " + i + " has an empty message");
@@ -82,11 +85,11 @@ public class ConversationNormalizer {
                 turns.add(new ConversationTurn(i, speaker, message, turnTs));
             }
         } else {
-            String customerMsg = stringVal(rawPayload.get("customer_message"));
-            String agentResp = stringVal(rawPayload.get("agent_response"));
+            String customerMsg = firstNonBlankString(rawPayload, "customer_message", "customerMessage");
+            String agentResp = firstNonBlankString(rawPayload, "agent_response", "agentResponse");
             if ((customerMsg == null || customerMsg.isBlank()) && (agentResp == null || agentResp.isBlank())) {
                 throw new ConversationValidationException(
-                        "Conversation must include either 'turns' or 'customer_message' and 'agent_response'"
+                        "Conversation must include either 'turns'/'transcript' or 'customer_message' and 'agent_response'"
                 );
             }
             if (agentResp == null || agentResp.isBlank()) {
@@ -109,8 +112,26 @@ public class ConversationNormalizer {
         return new NormalizedConversation(conversationId, agentId, sessionId, convTs, turns, metadata);
     }
 
-    private String stringVal(Object obj) {
-        return obj == null ? null : obj.toString().trim();
+    private Object firstPresent(Map<String, Object> map, String... keys) {
+        for (String key : keys) {
+            if (map.containsKey(key) && map.get(key) != null) {
+                return map.get(key);
+            }
+        }
+        return null;
+    }
+
+    private String firstNonBlankString(Map<String, Object> map, String... keys) {
+        for (String key : keys) {
+            Object obj = map.get(key);
+            if (obj != null) {
+                String val = obj.toString().trim();
+                if (!val.isEmpty()) {
+                    return val;
+                }
+            }
+        }
+        return null;
     }
 
     private OffsetDateTime parseTimestamp(Object val) {
@@ -123,8 +144,12 @@ public class ConversationNormalizer {
         } catch (DateTimeParseException ignored) {
             try {
                 return Instant.parse(raw).atOffset(ZoneOffset.UTC);
-            } catch (DateTimeParseException ex) {
-                throw new ConversationValidationException("Invalid ISO timestamp format: '" + raw + "'");
+            } catch (DateTimeParseException ignored2) {
+                try {
+                    return LocalDateTime.parse(raw).atOffset(ZoneOffset.UTC);
+                } catch (DateTimeParseException ex) {
+                    throw new ConversationValidationException("Invalid ISO timestamp format: '" + raw + "'");
+                }
             }
         }
     }

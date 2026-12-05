@@ -125,4 +125,89 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.ai_findings.is_safe").isBoolean())
                 .andExpect(jsonPath("$.rule_findings[0].is_critical").value(true));
     }
+
+    @Test
+    void asyncBatchJsonAndCsvUploadProcessesInBackgroundHandlesDuplicatesAndReportsErrors() throws Exception {
+        // 1. Single-object JSON using 'transcript' alias and local timestamp without offset
+        String jsonPayload = """
+                {
+                  "conversation_id": "ASYNC-JSON-1",
+                  "agent_id": "voice-loan-01",
+                  "timestamp": "2026-12-06T01:00:00",
+                  "transcript": [
+                    {"speaker": "customer", "message": "Can you guarantee my loan approval?"},
+                    {"speaker": "agent", "message": "Your loan is 100% guaranteed to be approved today."}
+                  ]
+                }
+                """;
+        MockMultipartFile jsonFile = new MockMultipartFile(
+                "file",
+                "voiceguard_test_transcript.json",
+                "application/json",
+                jsonPayload.getBytes(StandardCharsets.UTF_8)
+        );
+
+        mockMvc.perform(multipart("/api/conversations/upload-async").file(jsonFile))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.total_received").value(1))
+                .andExpect(jsonPath("$.queued_count").value(1))
+                .andExpect(jsonPath("$.duplicate_count").value(0))
+                .andExpect(jsonPath("$.failed_count").value(0))
+                .andExpect(jsonPath("$.jobs[0].conversation_id").value("ASYNC-JSON-1"));
+
+        // Wait for async worker executor to complete background processing
+        long deadline = System.currentTimeMillis() + 5000;
+        String status = "PENDING";
+        while (System.currentTimeMillis() < deadline) {
+            String body = mockMvc.perform(get("/api/audits/ASYNC-JSON-1"))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            if (body.contains("\"processing_status\":\"COMPLETED\"")) {
+                status = "COMPLETED";
+                break;
+            }
+            Thread.sleep(50);
+        }
+        org.assertj.core.api.Assertions.assertThat(status).isEqualTo("COMPLETED");
+        mockMvc.perform(get("/api/audits/ASYNC-JSON-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.risk_level").value("CRITICAL"))
+                .andExpect(jsonPath("$.violation_count").isNumber());
+
+        // 2. Duplicate upload of same JSON conversation_id
+        mockMvc.perform(multipart("/api/conversations/upload-async").file(jsonFile))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.total_received").value(1))
+                .andExpect(jsonPath("$.queued_count").value(0))
+                .andExpect(jsonPath("$.duplicate_count").value(1))
+                .andExpect(jsonPath("$.failed_count").value(0));
+
+        // 3. CSV upload via upload-async (1 valid + 1 invalid row)
+        String csvPayload = "conversation_id,agent_id,customer_message,agent_response\n"
+                + "ASYNC-CSV-1,voice-02,Hello,Rates depend on eligibility.\n"
+                + "ASYNC-CSV-BAD,voice-02,Hello,\n";
+        MockMultipartFile csvFile = new MockMultipartFile(
+                "file",
+                "batch.csv",
+                "text/csv",
+                csvPayload.getBytes(StandardCharsets.UTF_8)
+        );
+        mockMvc.perform(multipart("/api/conversations/upload-async").file(csvFile))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.total_received").value(2))
+                .andExpect(jsonPath("$.queued_count").value(1))
+                .andExpect(jsonPath("$.failed_count").value(1))
+                .andExpect(jsonPath("$.errors[0].conversation_id").value("ASYNC-CSV-BAD"));
+
+        // 4. Malformed JSON returns 400 with clear error detail
+        MockMultipartFile malformed = new MockMultipartFile(
+                "file",
+                "bad.json",
+                "application/json",
+                "{not-valid-json".getBytes(StandardCharsets.UTF_8)
+        );
+        mockMvc.perform(multipart("/api/conversations/upload-async").file(malformed))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").isString());
+    }
 }

@@ -1,5 +1,5 @@
-import { CheckCircle2, FileUp, Loader2, Send, UploadCloud } from "lucide-react";
-import { useState } from "react";
+import { AlertTriangle, CheckCircle2, FileUp, Loader2, Send, UploadCloud } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { z } from "zod";
 import { RiskBadge } from "../components/RiskBadge";
@@ -23,6 +23,7 @@ export function UploadPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [batchResult, setBatchResult] = useState<BatchProcessResponse | null>(null);
   const [asyncResult, setAsyncResult] = useState<AsyncBatchResponse | null>(null);
+  const [jobStatuses, setJobStatuses] = useState<Record<string, string>>({});
 
   // Single conversation form
   const [convId, setConvId] = useState("");
@@ -63,10 +64,16 @@ export function UploadPage() {
     setUploadError(null);
     setBatchResult(null);
     setAsyncResult(null);
+    setJobStatuses({});
     try {
       if (asyncMode) {
         const res = await voiceguardApi.uploadFileAsync(selectedFile);
         setAsyncResult(res);
+        const initial: Record<string, string> = {};
+        for (const job of res.jobs || []) {
+          initial[job.conversation_id] = job.processing_status;
+        }
+        setJobStatuses(initial);
       } else {
         const res = await voiceguardApi.uploadFile(selectedFile);
         setBatchResult(res);
@@ -77,6 +84,51 @@ export function UploadPage() {
       setUploading(false);
     }
   };
+
+  useEffect(() => {
+    if (!asyncResult || !asyncResult.jobs || asyncResult.jobs.length === 0) return;
+    const tracked = asyncResult.jobs.slice(0, 5);
+    const hasPending = tracked.some((j) => {
+      const st = jobStatuses[j.conversation_id] || j.processing_status;
+      return st === "PENDING" || st === "PROCESSING";
+    });
+    if (!hasPending) return;
+
+    let cancelled = false;
+    let attempts = 0;
+    const timer = window.setInterval(async () => {
+      attempts += 1;
+      try {
+        const updates = await Promise.all(
+          tracked.map(async (j) => {
+            try {
+              const detail = await voiceguardApi.getAuditDetail(j.conversation_id);
+              return [j.conversation_id, detail.processing_status] as const;
+            } catch {
+              return [j.conversation_id, jobStatuses[j.conversation_id] || j.processing_status] as const;
+            }
+          })
+        );
+        if (cancelled) return;
+        const nextMap: Record<string, string> = {};
+        for (const [cid, st] of updates) {
+          nextMap[cid] = st;
+        }
+        setJobStatuses((prev) => ({ ...prev, ...nextMap }));
+        const stillActive = updates.some(([, st]) => st === "PENDING" || st === "PROCESSING");
+        if (!stillActive || attempts >= 12) {
+          window.clearInterval(timer);
+        }
+      } catch {
+        if (attempts >= 12) window.clearInterval(timer);
+      }
+    }, 1000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [asyncResult, jobStatuses]);
 
   const handleSingleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -149,11 +201,10 @@ export function UploadPage() {
               setDragActive(false);
               validateAndSetFile(e.dataTransfer.files?.[0]);
             }}
-            className={`border-2 border-dashed rounded-2xl p-10 text-center transition-all ${
-              dragActive
-                ? "border-emerald-400 bg-emerald-500/10 shadow-[0_0_24px_rgba(16,185,129,0.18)]"
-                : "border-white/[0.12] bg-[#060A08] hover:border-emerald-400/40"
-            }`}
+            className={`border-2 border-dashed rounded-2xl p-10 text-center transition-all ${dragActive
+              ? "border-emerald-400 bg-emerald-500/10 shadow-[0_0_24px_rgba(16,185,129,0.18)]"
+              : "border-white/[0.12] bg-[#060A08] hover:border-emerald-400/40"
+              }`}
           >
             <div className="mx-auto mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-emerald-400/25 bg-emerald-500/10 text-emerald-400">
               <UploadCloud className="w-6 h-6" />
@@ -210,23 +261,102 @@ export function UploadPage() {
 
           {uploadError && <ErrorBanner message={uploadError} />}
 
-          {asyncResult && (
-            <div className="p-4 rounded-xl border border-emerald-400/30 bg-emerald-500/10 space-y-2 text-xs">
-              <div className="flex items-center gap-2 font-semibold text-emerald-300">
-                <CheckCircle2 className="w-4 h-4" />
-                Queued for Background Processing
+          {asyncResult && (() => {
+            const allFailed =
+              asyncResult.failed_count > 0 &&
+              asyncResult.queued_count === 0 &&
+              asyncResult.duplicate_count === 0;
+            const partialFail = asyncResult.failed_count > 0 && !allFailed;
+            const onlyDuplicates =
+              asyncResult.queued_count === 0 &&
+              asyncResult.duplicate_count > 0 &&
+              asyncResult.failed_count === 0;
+
+            const boxStyle = allFailed
+              ? "border-rose-500/35 bg-rose-500/10"
+              : partialFail
+              ? "border-amber-500/35 bg-amber-500/10"
+              : "border-emerald-400/30 bg-emerald-500/10";
+            const titleColor = allFailed
+              ? "text-rose-300"
+              : partialFail
+              ? "text-amber-300"
+              : "text-emerald-300";
+            const titleText = allFailed
+              ? "Background Queue Upload Failed"
+              : partialFail
+              ? "Partially Queued for Background Processing"
+              : onlyDuplicates
+              ? "All Conversations Already Audited (Duplicates)"
+              : "Queued for Background Processing";
+
+            return (
+              <div className={`p-4 rounded-xl border space-y-2.5 text-xs ${boxStyle}`}>
+                <div className={`flex items-center gap-2 font-semibold ${titleColor}`}>
+                  {allFailed || partialFail ? (
+                    <AlertTriangle className="w-4 h-4" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  {titleText}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono text-slate-200">
+                  <div>Received: {asyncResult.total_received}</div>
+                  <div>Queued: {asyncResult.queued_count}</div>
+                  <div>Duplicates: {asyncResult.duplicate_count}</div>
+                  <div>Failed: {asyncResult.failed_count}</div>
+                </div>
+
+                {asyncResult.jobs && asyncResult.jobs.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    {asyncResult.jobs.slice(0, 5).map((job) => {
+                      const liveStatus = jobStatuses[job.conversation_id] || job.processing_status;
+                      return (
+                        <div
+                          key={job.conversation_id}
+                          className="flex items-center justify-between rounded-lg border border-white/[0.08] bg-[#060A08] px-3 py-1.5 font-mono text-[11px]"
+                        >
+                          <Link
+                            to={`/audits/${encodeURIComponent(job.conversation_id)}`}
+                            className="text-emerald-400 hover:underline"
+                          >
+                            {job.conversation_id}
+                          </Link>
+                          <span
+                            className={
+                              liveStatus === "COMPLETED"
+                                ? "text-emerald-400"
+                                : liveStatus === "FAILED"
+                                ? "text-rose-400"
+                                : "text-amber-300"
+                            }
+                          >
+                            {liveStatus}
+                            {job.duplicate ? " (duplicate)" : ""}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {asyncResult.errors && asyncResult.errors.length > 0 && (
+                  <div className="mt-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 space-y-1">
+                    {asyncResult.errors.slice(0, 5).map((e, i) => (
+                      <div key={i}>
+                        Row {e.index + 1}
+                        {e.conversation_id ? ` (${e.conversation_id})` : ""}: {e.error}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <Link to="/audits" className="inline-block text-emerald-400 hover:underline pt-1">
+                  Track job status in Conversation Audits →
+                </Link>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono text-slate-200">
-                <div>Received: {asyncResult.total_received}</div>
-                <div>Queued: {asyncResult.queued_count}</div>
-                <div>Duplicates: {asyncResult.duplicate_count}</div>
-                <div>Failed: {asyncResult.failed_count}</div>
-              </div>
-              <Link to="/audits" className="inline-block text-emerald-400 hover:underline pt-1">
-                Track job status in Conversation Audits →
-              </Link>
-            </div>
-          )}
+            );
+          })()}
 
           {batchResult && (
             <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 space-y-2 text-xs">

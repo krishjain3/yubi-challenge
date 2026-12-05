@@ -32,14 +32,27 @@ public class TranscriptFileParser {
                 if (root.isEmpty()) {
                     throw new FileIngestionException("JSON file contains an empty list of conversations");
                 }
+                for (JsonNode item : root) {
+                    if (!item.isObject()) {
+                        throw new FileIngestionException("Each conversation entry in JSON array must be an object");
+                    }
+                }
                 return objectMapper.convertValue(root, new TypeReference<>() {});
             }
             if (root.isObject()) {
-                if (root.has("conversations") && root.get("conversations").isArray()) {
-                    if (root.get("conversations").isEmpty()) {
-                        throw new FileIngestionException("JSON 'conversations' array is empty");
+                for (String arrayKey : List.of("conversations", "records", "items")) {
+                    if (root.has(arrayKey) && root.get(arrayKey).isArray()) {
+                        JsonNode arr = root.get(arrayKey);
+                        if (arr.isEmpty()) {
+                            throw new FileIngestionException("JSON '" + arrayKey + "' array is empty");
+                        }
+                        for (JsonNode item : arr) {
+                            if (!item.isObject()) {
+                                throw new FileIngestionException("Each conversation entry in '" + arrayKey + "' must be an object");
+                            }
+                        }
+                        return objectMapper.convertValue(arr, new TypeReference<>() {});
                     }
-                    return objectMapper.convertValue(root.get("conversations"), new TypeReference<>() {});
                 }
                 Map<String, Object> single = objectMapper.convertValue(root, new TypeReference<>() {});
                 return List.of(single);
@@ -70,10 +83,13 @@ public class TranscriptFileParser {
                 if (h != null) headers.add(h.trim());
             }
             boolean hasRequired = headers.contains("conversation_id")
-                    && (headers.contains("agent_response") || headers.contains("turns"));
+                    && (headers.contains("agent_response")
+                    || headers.contains("turns")
+                    || headers.contains("transcript")
+                    || headers.contains("messages"));
             if (!hasRequired) {
                 throw new FileIngestionException(
-                        "CSV must include 'conversation_id' and either 'agent_response' or 'turns' columns"
+                        "CSV must include 'conversation_id' and either 'agent_response', 'turns', 'transcript', or 'messages' columns"
                 );
             }
 
@@ -85,11 +101,11 @@ public class TranscriptFileParser {
                     String val = row.get(header);
                     if (val == null || val.isBlank()) continue;
                     val = val.trim();
-                    if ("turns".equals(header)) {
+                    if ("turns".equals(header) || "transcript".equals(header) || "messages".equals(header)) {
                         try {
-                            cleaned.put("turns", objectMapper.readValue(val, new TypeReference<List<Map<String, Object>>>() {}));
+                            cleaned.put(header, objectMapper.readValue(val, new TypeReference<List<Map<String, Object>>>() {}));
                         } catch (Exception e) {
-                            cleaned.put("turns", val);
+                            cleaned.put(header, val);
                         }
                     } else if ("metadata".equals(header)) {
                         try {
