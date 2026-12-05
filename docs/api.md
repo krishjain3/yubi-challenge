@@ -9,8 +9,8 @@ Base URL: `http://localhost:8000` (or via Vite/Nginx `/api` proxy)
 - `POST /api/conversations/analyze` — Synchronously analyze and persist a single conversation JSON payload. Returns `422` on malformed/empty input.
 - `POST /api/conversations/batch` — Synchronously analyze up to 2,000 conversations (`{"conversations": [...]}`) with bounded parallel concurrency.
 - `POST /api/conversations/upload` — Synchronous multipart file upload for `.csv` or `.json` transcript files (max 10 MB).
-- `POST /api/conversations/submit` — Asynchronously validate, save `PENDING` record, and queue a single conversation via Celery/Redis (`202 Accepted`).
-- `POST /api/conversations/upload-async` — Asynchronously validate and queue a `.csv` or `.json` file for non-blocking background processing (`202 Accepted`).
+- `POST /api/conversations/submit` — Asynchronously validate, save a `PENDING` record, and dispatch a single conversation via Redis Streams (with local `ThreadPoolTaskExecutor` fallback) (`202 Accepted`).
+- `POST /api/conversations/upload-async` — Asynchronously validate and queue a `.csv` or `.json` file for non-blocking background processing (`202 Accepted`), returning `total_received`, `queued_count`, `duplicate_count`, `failed_count`, `jobs`, and `errors`.
 - `POST /api/conversations/load-sample` — Idempotently loads the synthetic 16-conversation demonstration dataset.
 
 ## Background Job Status & Retries
@@ -20,7 +20,7 @@ Base URL: `http://localhost:8000` (or via Vite/Nginx `/api` proxy)
 - `POST /api/jobs/recover-expired` — Resets `PROCESSING` jobs with expired leases back to `PENDING` and re-dispatches them.
 
 ## Audit Reports & Violations
-- `GET /api/audits` — Paginated audit reports (`page`, `page_size`, `search`, `risk_level`, `status`, `agent_id`, `category`).
+- `GET /api/audits` — Paginated audit reports (`page`, `page_size`, `search`, `risk_level`, `status`, `processing_status`, `agent_id`, `category`).
 - `GET /api/audits/{conversation_id}` — Full audit report including transcript, violations, deterministic rule findings, AI findings, and timing metadata.
 - `GET /api/audits/export?format=csv|json` — Download filtered audit reports as CSV or JSON.
 - `GET /api/violations` — Flattened violation search with `severity`, `category`, and `search` filters.
