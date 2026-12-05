@@ -1,4 +1,4 @@
-.PHONY: run test test-backend test-frontend benchmark build-frontend
+.PHONY: run test test-backend test-frontend build-backend build-frontend
 
 run:
 	docker compose up --build
@@ -6,13 +6,13 @@ run:
 test: test-backend test-frontend
 
 test-backend:
-	backend/.venv/Scripts/pytest.exe tests/backend -v
+	cd backend && ./mvnw test
 
 test-frontend:
 	cd frontend && npm test
 
-benchmark:
-	backend/.venv/Scripts/python.exe benchmarks/benchmark.py 500
+build-backend:
+	cd backend && ./mvnw -DskipTests package
 
 build-frontend:
 	cd frontend && npm run build

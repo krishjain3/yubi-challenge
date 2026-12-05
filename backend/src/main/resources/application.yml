@@ -1,0 +1,71 @@
+server:
+  port: ${SERVER_PORT:8000}
+
+spring:
+  application:
+    name: voiceguard-backend
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    serialization:
+      write-dates-as-timestamps: false
+  servlet:
+    multipart:
+      max-file-size: ${MAX_UPLOAD_SIZE_MB:10}MB
+      max-request-size: ${MAX_UPLOAD_SIZE_MB:10}MB
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/voiceguard}
+    username: ${SPRING_DATASOURCE_USERNAME:voiceguard}
+    password: ${SPRING_DATASOURCE_PASSWORD:voiceguard}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:15}
+      minimum-idle: 2
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+springdoc:
+  swagger-ui:
+    path: /docs
+  api-docs:
+    path: /v3/api-docs
+
+voiceguard:
+  app-name: VoiceGuard AI
+  app-version: 2.0.0
+  cors-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173}
+  max-upload-size-mb: ${MAX_UPLOAD_SIZE_MB:10}
+  batch-concurrency-limit: ${BATCH_CONCURRENCY_LIMIT:10}
+  max-batch-records: ${MAX_BATCH_RECORDS:2000}
+  sample-data-path: ${VOICEGUARD_SAMPLE_DATA_PATH:../data/sample_conversations/synthetic_conversations.json}
+  queue:
+    redis-enabled: ${VOICEGUARD_REDIS_ENABLED:true}
+    stream-key: ${VOICEGUARD_REDIS_STREAM:voiceguard:audit:stream}
+    consumer-group: ${VOICEGUARD_REDIS_GROUP:voiceguard-workers}
+    worker-concurrency: ${VOICEGUARD_WORKER_CONCURRENCY:4}
+    job-lease-seconds: ${JOB_LEASE_SECONDS:90}
+    max-auto-retries: ${MAX_AUTO_RETRIES:3}
+    max-manual-retries: ${MAX_MANUAL_RETRIES:5}
+    lease-recovery-interval-ms: ${LEASE_RECOVERY_INTERVAL_MS:15000}
+  llm:
+    api-key: ${VOICEGUARD_LLM_API_KEY:}
+    base-url: ${VOICEGUARD_LLM_BASE_URL:https://api.openai.com/v1}
+    model: ${VOICEGUARD_LLM_MODEL:gpt-4o-mini}
+    timeout-seconds: ${VOICEGUARD_LLM_TIMEOUT_SECONDS:8}

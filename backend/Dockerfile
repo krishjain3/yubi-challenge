@@ -1,16 +1,16 @@
-FROM python:3.12-slim
+FROM maven:3.9.9-eclipse-temurin-21 AS builder
 
 WORKDIR /app
+COPY backend/pom.xml ./pom.xml
+COPY backend/src ./src
+RUN mvn -B -DskipTests package
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+FROM eclipse-temurin:21-jre-alpine
 
-COPY backend/requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt
-
-COPY backend/ /app/
+WORKDIR /app
+COPY --from=builder /app/target/*.jar /app/app.jar
 COPY data/ /data/
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

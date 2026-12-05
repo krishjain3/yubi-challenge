@@ -1,0 +1,7 @@
+package com.voiceguard.exception;
+
+public class ConversationValidationException extends RuntimeException {
+    public ConversationValidationException(String message) {
+        super(message);
+    }
+}
