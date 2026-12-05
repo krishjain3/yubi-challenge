@@ -223,7 +223,10 @@ export function UploadPage() {
       </div>
 
       {/* Single Conversation Analyzer */}
-      <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-6 space-y-4">
+      <div
+        id="single-audit"
+        className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xs"
+      >
         <div>
           <h2 className="text-sm font-semibold">Single Conversation Quick Audit</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
