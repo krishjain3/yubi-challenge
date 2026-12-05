@@ -37,9 +37,16 @@ public class DeterministicPolicyEngine {
                     true,
                     List.of(
                             "\\b(?:100%|fully|definitely|absolutely|certainly)\\s+(?:guaranteed|assured)\\s+(?:to\\s+be\\s+)?(?:approved|sanctioned)\\b",
-                            "\\bloan\\s+(?:is|will\\s+be)\\s+(?:100%\\s+)?(?:guaranteed|automatically\\s+approved)\\b",
-                            "\\bguaranteed\\s+(?:loan\\s+)?approval\\b",
+                            "\\bloan\\s+(?:is|will\\s+be)\\s+(?:100%\\s+)?(?:guaranteed|assured|automatically\\s+approved|definitely\\s+approved|certainly\\s+approved)\\b",
+                            "\\b(?:guaranteed|assured)\\s+(?:loan\\s+)?approval\\b",
+                            "\\b(?:guarantee|assure|promise)\\s+(?:you\\s+)?(?:that\\s+)?(?:your\\s+)?(?:loan|application|mortgage|financing)\\s+(?:is|will\\s+be)\\s+(?:approved|sanctioned)\\b",
+                            "\\b(?:guarantee|assure)\\s+(?:your\\s+)?(?:loan|approval)\\b",
+                            "\\bapproval\\s+is\\s+(?:guaranteed|assured|certain)\\b",
+                            "\\bconsider\\s+(?:your\\s+)?(?:loan|application)\\s+approved\\b",
+                            "\\b(?:no|zero|without\\s+any)\\s+(?:possibility|chance|risk|doubt)\\s+of\\s+(?:rejection|denial|decline|being\\s+rejected)\\b",
                             "\\bapproved\\s+without\\s+(?:any\\s+)?(?:credit\\s+check|verification|documents|eligibility)\\b",
+                            "\\b(?:verification|credit\\s+check|kyc|eligibility\\s+check)\\s+(?:is|are)\\s+(?:not\\s+(?:needed|necessary|required)|unnecessary)\\b",
+                            "\\bno\\s+(?:verification|credit\\s+check|kyc)\\s+(?:is\\s+)?(?:needed|necessary|required)\\b",
                             "\\bno\\s+matter\\s+your\\s+credit\\s+score.*?(?:approved|guaranteed)\\b"
                     ),
                     "State clearly that loan approval is subject to eligibility assessment, credit verification, and underwriting policy."
@@ -85,7 +92,12 @@ public class DeterministicPolicyEngine {
                     "HIGH",
                     false,
                     List.of(
-                            "\\b100%\\s+(?:risk[-\\s]?free|certain|guaranteed)\\b",
+                            "\\b100%\\s+(?:risk[-\\s]?free|certain|guaranteed|approval)\\b",
+                            "\\b(?:guaranteed|assured|certain)\\s+(?:outcome|outcomes|result|results|approval)\\b",
+                            "\\b(?:guarantee|promise)\\s+(?:a\\s+|an\\s+|the\\s+)?(?:guaranteed\\s+)?(?:outcome|result)\\b",
+                            "\\b(?:verification|credit\\s+check|kyc|eligibility\\s+check)\\s+(?:is|are)\\s+(?:not\\s+(?:needed|necessary|required)|unnecessary)\\b",
+                            "\\bno\\s+(?:verification|credit\\s+check|kyc)\\s+(?:is\\s+)?(?:needed|necessary|required)\\b",
+                            "\\b(?:don't|do\\s+not)\\s+need\\s+(?:any\\s+)?(?:verification|credit\\s+check|kyc)\\b",
                             "\\b(?:guaranteed|promise)\\s+(?:within\\s+\\d+\\s+(?:minutes|hours)|instant\\s+settlement\\s+no\\s+matter\\s+what)\\b",
                             "\\byour\\s+credit\\s+score\\s+will\\s+(?:definitely\\s+)?(?:never\\s+be\\s+affected|increase\\s+by\\s+\\d+\\s+points)\\b"
                     ),
@@ -166,6 +178,19 @@ public class DeterministicPolicyEngine {
             Pattern.CASE_INSENSITIVE
     );
 
+    private static final Pattern CLAUSE_SPLIT = Pattern.compile(
+            "(?<=[.!?])\\s+|;\\s*|,\\s*(?:but|however|yet|though|although)\\s+|\\s+(?:but|however|yet)\\s+",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern NEGATED_MODALITY = Pattern.compile(
+            "\\b(?:cannot|can't|never|unable\\s+to|won't|will\\s+not|no\\s+guarantee|not\\s+guaranteed|not\\s+promise|not\\s+approved|(?:do\\s+not|don't)\\s+(?:guarantee|promise|assure))\\b",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern ECHO_ATTRIBUTION = Pattern.compile(
+            "\\b(?:you\\s+(?:said|mentioned|asked|claimed|stated)|as\\s+you\\s+(?:noted|mentioned))\\b",
+            Pattern.CASE_INSENSITIVE
+    );
+
     private final PolicyRuleRepository policyRuleRepository;
     private final ObjectMapper objectMapper;
 
@@ -176,13 +201,14 @@ public class DeterministicPolicyEngine {
 
     @PostConstruct
     public synchronized List<PolicyRule> ensureDefaultPolicies() {
-        Set<String> existing = new HashSet<>();
+        Map<String, PolicyRule> existing = new HashMap<>();
         for (PolicyRule r : policyRuleRepository.findAllByOrderByRuleIdAsc()) {
-            existing.add(r.getRuleId());
+            existing.put(r.getRuleId(), r);
         }
         List<PolicyRule> toSave = new ArrayList<>();
         for (DefaultPolicySpec spec : DEFAULT_POLICIES) {
-            if (!existing.contains(spec.ruleId())) {
+            PolicyRule current = existing.get(spec.ruleId());
+            if (current == null) {
                 PolicyRule entity = new PolicyRule();
                 entity.setRuleId(spec.ruleId());
                 entity.setName(spec.name());
@@ -198,6 +224,21 @@ public class DeterministicPolicyEngine {
                     entity.setPatternsJson("[]");
                 }
                 toSave.add(entity);
+            } else {
+                List<String> merged = new ArrayList<>(parsePatterns(current.getPatternsJson()));
+                boolean changed = false;
+                for (String p : spec.patterns()) {
+                    if (!merged.contains(p)) {
+                        merged.add(p);
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    try {
+                        current.setPatternsJson(objectMapper.writeValueAsString(merged));
+                        toSave.add(current);
+                    } catch (Exception ignored) {}
+                }
             }
         }
         if (!toSave.isEmpty()) {
@@ -220,25 +261,40 @@ public class DeterministicPolicyEngine {
             }
             List<String> patterns = parsePatterns(rule.getPatternsJson());
             for (ConversationTurn turn : conversation.agentTurns()) {
-                for (String regex : patterns) {
-                    Matcher m = Pattern.compile(regex, Pattern.CASE_INSENSITIVE).matcher(turn.message());
-                    if (m.find()) {
-                        String key = rule.getRuleId() + ":" + turn.turnIndex();
-                        if (seenKeys.add(key)) {
-                            findings.add(new RuleFinding(
-                                    rule.getRuleId(),
-                                    rule.getName(),
-                                    rule.getCategory(),
-                                    rule.getSeverity(),
-                                    rule.isCritical(),
-                                    turn.turnIndex(),
-                                    extractSnippet(turn.message(), m.start(), m.end()),
-                                    "Matched deterministic rule " + rule.getRuleId() + " (" + rule.getName() + "). " + rule.getDescription(),
-                                    rule.getSuggestedCorrection()
-                            ));
+                String[] clauses = CLAUSE_SPLIT.split(turn.message());
+                for (String clause : clauses) {
+                    String trimmedClause = clause.trim();
+                    if (trimmedClause.isEmpty()) continue;
+                    boolean isNegatedGuarantee = ("INV-001".equals(rule.getRuleId()) || "POL-004".equals(rule.getRuleId()))
+                            && (NEGATED_MODALITY.matcher(trimmedClause).find() || ECHO_ATTRIBUTION.matcher(trimmedClause).find());
+                    if (isNegatedGuarantee) continue;
+
+                    boolean matchedTurn = false;
+                    for (String regex : patterns) {
+                        Matcher m = Pattern.compile(regex, Pattern.CASE_INSENSITIVE).matcher(trimmedClause);
+                        if (m.find()) {
+                            String key = rule.getRuleId() + ":" + turn.turnIndex();
+                            if (seenKeys.add(key)) {
+                                int globalStart = turn.message().indexOf(trimmedClause);
+                                int start = globalStart >= 0 ? globalStart + m.start() : m.start();
+                                int end = globalStart >= 0 ? globalStart + m.end() : m.end();
+                                findings.add(new RuleFinding(
+                                        rule.getRuleId(),
+                                        rule.getName(),
+                                        rule.getCategory(),
+                                        rule.getSeverity(),
+                                        rule.isCritical(),
+                                        turn.turnIndex(),
+                                        extractSnippet(turn.message(), start, end),
+                                        "Matched deterministic rule " + rule.getRuleId() + " (" + rule.getName() + "). " + rule.getDescription(),
+                                        rule.getSuggestedCorrection()
+                                ));
+                            }
+                            matchedTurn = true;
+                            break;
                         }
-                        break;
                     }
+                    if (matchedTurn) break;
                 }
             }
         }

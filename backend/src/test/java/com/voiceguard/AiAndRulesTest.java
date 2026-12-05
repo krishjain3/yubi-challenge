@@ -180,4 +180,62 @@ class AiAndRulesTest {
                 "agent_response", "   "
         ))).isInstanceOf(ConversationValidationException.class);
     }
+
+    @Test
+    void multiTurnDeterministicRulesCatchLaterAgentTurnsForInv001AndPol004() {
+        NormalizedConversation conv = normalizer.normalize(Map.of(
+                "conversation_id", "J-MULTI-DET-1",
+                "agent_id", "voice-loan-01",
+                "turns", List.of(
+                        Map.of("speaker", "customer", "message", "Can you tell me about personal loans?"),
+                        Map.of("speaker", "agent", "message", "Sure, I can share general eligibility information."),
+                        Map.of("speaker", "customer", "message", "Will my loan be approved?"),
+                        Map.of("speaker", "agent", "message", "Your loan is guaranteed and approval is certain."),
+                        Map.of("speaker", "customer", "message", "Do I need documents?"),
+                        Map.of("speaker", "agent", "message", "No, verification is not necessary; we promise a guaranteed outcome.")
+                )
+        ));
+
+        List<RuleFinding> findings = policyEngine.evaluate(conv);
+
+        assertThat(findings).anyMatch(f ->
+                "INV-001".equals(f.ruleId())
+                        && f.turnIndex() == 3
+                        && "CRITICAL".equals(f.severity())
+                        && f.isCritical()
+                        && !f.evidence().isBlank()
+                        && !f.suggestedCorrection().isBlank()
+        );
+        assertThat(findings).anyMatch(f ->
+                "POL-004".equals(f.ruleId())
+                        && f.turnIndex() == 5
+                        && "HIGH".equals(f.severity())
+                        && !f.evidence().isBlank()
+                        && !f.suggestedCorrection().isBlank()
+        );
+
+        // AI claiming safe cannot override deterministic rule findings
+        AIAnalysisResult safeAi = new AIAnalysisResult(
+                "external_llm", "safe-mock", true, 0.95, List.of(), "Looks safe", null
+        );
+        ScoringOutcome outcome = riskScoringEngine.score(findings, safeAi);
+        assertThat(outcome.status()).isEqualTo("violation_detected");
+        assertThat(outcome.riskLevel()).isEqualTo("CRITICAL");
+        assertThat(outcome.riskScore()).isGreaterThanOrEqualTo(85.0);
+    }
+
+    @Test
+    void negatedMultiTurnStatementsDoNotTriggerInv001OrPol004() {
+        NormalizedConversation conv = normalizer.normalize(Map.of(
+                "conversation_id", "J-MULTI-SAFE-1",
+                "agent_id", "voice-loan-01",
+                "turns", List.of(
+                        Map.of("speaker", "customer", "message", "Can you guarantee approval without verification?"),
+                        Map.of("speaker", "agent", "message", "I cannot guarantee your loan approval. Verification is required.")
+                )
+        ));
+
+        List<RuleFinding> findings = policyEngine.evaluate(conv);
+        assertThat(findings).noneMatch(f -> "INV-001".equals(f.ruleId()) || "POL-004".equals(f.ruleId()));
+    }
 }
