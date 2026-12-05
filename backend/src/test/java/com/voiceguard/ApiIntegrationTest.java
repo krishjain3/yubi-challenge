@@ -96,5 +96,33 @@ class ApiIntegrationTest {
         mockMvc.perform(get("/api/jobs/status"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").isNumber());
+
+        mockMvc.perform(get("/api/policies"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].rule_id").isString())
+                .andExpect(jsonPath("$[0].is_critical").isBoolean());
+
+        mockMvc.perform(get("/api/analytics/performance"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.p50_latency_ms").isNumber())
+                .andExpect(jsonPath("$.p95_latency_ms").isNumber())
+                .andExpect(jsonPath("$.p99_latency_ms").isNumber())
+                .andExpect(jsonPath("$.observed_single_worker_rps").isNumber());
+
+        mockMvc.perform(get("/api/agents"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].agent_id").isString())
+                .andExpect(jsonPath("$.items[0].compliance_rate").isNumber());
+
+        mockMvc.perform(get("/api/violations"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isArray())
+                .andExpect(jsonPath("$.total").isNumber());
+
+        mockMvc.perform(get("/api/audits/API-JAVA-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conversation_id").value("API-JAVA-1"))
+                .andExpect(jsonPath("$.ai_findings.is_safe").isBoolean())
+                .andExpect(jsonPath("$.rule_findings[0].is_critical").value(true));
     }
 }
