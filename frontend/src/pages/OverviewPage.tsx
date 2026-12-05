@@ -1,199 +1,332 @@
-import { ArrowRight, CheckCircle2, FileSearch, ShieldAlert, Upload } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import {
+  AlertOctagon,
+  CheckCircle2,
+  Database,
+  FileSearch,
+  RefreshCw,
+  ShieldAlert,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { RiskBadge } from "../components/RiskBadge";
+import { StatCard } from "../components/StatCard";
+import { EmptyState, ErrorBanner, LoadingState } from "../components/StateViews";
+import { voiceguardApi } from "../services/api";
+import type { OverviewAnalytics } from "../types/voiceguard";
+import { extractErrorMessage, formatDateTime } from "../utils/formatting";
 
-function HeroMonitorIllustration() {
-  const waveHeights = [14, 28, 42, 22, 54, 34, 18, 46, 62, 36, 20, 48, 30, 16, 38, 24, 12];
-
-  return (
-    <div className="relative w-full max-w-[440px] mx-auto select-none">
-      {/* Soft mint background glow */}
-      <div
-        aria-hidden="true"
-        className="absolute -inset-4 rounded-full bg-gradient-to-tr from-emerald-100/70 via-emerald-50/50 to-transparent blur-2xl"
-      />
-
-      <svg
-        viewBox="0 0 460 320"
-        className="relative w-full h-auto drop-shadow-[0_22px_36px_rgba(15,23,42,0.10)]"
-        role="img"
-        aria-label="VoiceGuard AI monitor displaying voice waveform and safety shield"
-      >
-        <defs>
-          <linearGradient id="screenBezel" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#1E293B" />
-            <stop offset="100%" stopColor="#0F172A" />
-          </linearGradient>
-          <linearGradient id="shieldGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#22C55E" />
-            <stop offset="50%" stopColor="#10B981" />
-            <stop offset="100%" stopColor="#047857" />
-          </linearGradient>
-        </defs>
-
-        {/* Monitor Stand */}
-        <path d="M200 248 L242 248 L250 276 L192 276 Z" fill="#CBD5E1" />
-        <rect x="168" y="274" width="106" height="8" rx="4" fill="#94A3B8" />
-
-        {/* Tilted Floating Monitor Frame */}
-        <g transform="rotate(-3 220 140)">
-          <rect
-            x="44"
-            y="36"
-            width="346"
-            height="214"
-            rx="18"
-            fill="url(#screenBezel)"
-          />
-          <rect
-            x="54"
-            y="46"
-            width="326"
-            height="194"
-            rx="12"
-            fill="#FFFFFF"
-          />
-
-          {/* Subtle top header dots */}
-          <circle cx="74" cy="64" r="4" fill="#E2E8F0" />
-          <circle cx="88" cy="64" r="4" fill="#E2E8F0" />
-          <circle cx="102" cy="64" r="4" fill="#D1FAE5" />
-          <rect x="120" y="60" width="90" height="8" rx="4" fill="#F1F5F9" />
-
-          {/* Voice Waveform Bars */}
-          <g transform="translate(82, 134)">
-            {waveHeights.map((h, i) => {
-              const x = i * 16;
-              const y = -h / 2;
-              const fill = i % 3 === 0 ? "#059669" : i % 2 === 0 ? "#10B981" : "#34D399";
-              return (
-                <rect
-                  key={i}
-                  x={x}
-                  y={y}
-                  width="8"
-                  height={h}
-                  rx="4"
-                  fill={fill}
-                />
-              );
-            })}
-          </g>
-
-          {/* Subtle transcript lines below waveform */}
-          <rect x="82" y="190" width="210" height="7" rx="3.5" fill="#E2E8F0" />
-          <rect x="82" y="206" width="150" height="7" rx="3.5" fill="#F1F5F9" />
-        </g>
-
-        {/* Overlapping Green Shield with Checkmark */}
-        <g transform="translate(324, 168)">
-          <path
-            d="M48 4 L90 20 V54 C90 82 72 104 48 114 C24 104 6 82 6 54 V20 Z"
-            fill="url(#shieldGrad)"
-            stroke="#FFFFFF"
-            strokeWidth="4"
-          />
-          <path
-            d="M31 58 L43 70 L67 44"
-            fill="none"
-            stroke="#FFFFFF"
-            strokeWidth="6.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </g>
-      </svg>
-    </div>
-  );
-}
-
-const FEATURE_CARDS = [
-  {
-    title: "Audit Conversations",
-    description: "Analyze voice-agent transcripts and evaluate conversations using AI.",
-    icon: FileSearch,
-    to: "/audits",
-  },
-  {
-    title: "Detect Violations",
-    description: "Identify policy violations, unsafe responses, and compliance risks.",
-    icon: ShieldAlert,
-    to: "/violations",
-  },
-  {
-    title: "Ensure Compliance",
-    description: "Verify conversations against configured policies and rules.",
-    icon: CheckCircle2,
-    to: "/policies",
-  },
-];
+const RISK_COLORS: Record<string, string> = {
+  CRITICAL: "#f43f5e",
+  HIGH: "#fb923c",
+  MEDIUM: "#fbbf24",
+  LOW: "#38bdf8",
+  SAFE: "#34d399",
+};
 
 export function OverviewPage() {
-  const navigate = useNavigate();
+  const [data, setData] = useState<OverviewAnalytics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingSample, setLoadingSample] = useState(false);
+
+  const fetchOverview = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await voiceguardApi.getOverview();
+      setData(res);
+    } catch (err) {
+      setError(extractErrorMessage(err, "Failed to load overview analytics"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchOverview();
+  }, []);
+
+  const handleLoadSample = async () => {
+    setLoadingSample(true);
+    setError(null);
+    try {
+      await voiceguardApi.loadSampleDataset();
+      await fetchOverview();
+    } catch (err) {
+      setError(extractErrorMessage(err, "Failed to load synthetic dataset"));
+    } finally {
+      setLoadingSample(false);
+    }
+  };
+
+  if (loading) return <LoadingState message="Computing safety analytics from audit database..." />;
+  if (error) return <ErrorBanner message={error} onRetry={fetchOverview} />;
+
+  if (!data || data.total_conversations === 0) {
+    return (
+      <EmptyState
+        title="No audited conversations yet"
+        description="Upload a CSV or JSON transcript file, or load the clearly labelled synthetic demonstration dataset to populate real audit records."
+        action={
+          <div className="flex flex-wrap gap-3">
+            <button
+              onClick={handleLoadSample}
+              disabled={loadingSample}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-tealaccent-600 hover:bg-tealaccent-500 text-white text-xs font-medium transition disabled:opacity-50"
+            >
+              <Database className="w-4 h-4" />
+              {loadingSample ? "Loading Synthetic Data..." : "Load Synthetic Demo Dataset"}
+            </button>
+            <Link
+              to="/upload"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-midnight-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-midnight-800 transition"
+            >
+              Upload Transcripts
+            </Link>
+          </div>
+        }
+      />
+    );
+  }
 
   return (
-    <div className="py-6 sm:py-10 space-y-14">
-      {/* Hero Section */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 items-center gap-10 lg:gap-8">
-        <div className="lg:col-span-6 space-y-6">
-          <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-slate-900 leading-[1.12]">
-            Audit Your
-            <br />
-            Voice Agents
-            <br />
-            <span className="text-[#057A4B]">with AI.</span>
-          </h1>
+    <div className="space-y-6">
+      {/* Queue & Processing Pipeline Strip */}
+      {data.queue_status && (
+        <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">
+              Processing Pipeline
+            </span>
+            <span className="font-mono text-amber-400">
+              Pending: {data.queue_status.pending}
+            </span>
+            <span className="font-mono text-sky-400">
+              Processing: {data.queue_status.processing}
+            </span>
+            <span className="font-mono text-emerald-400">
+              Completed: {data.queue_status.completed}
+            </span>
+            <span className="font-mono text-rose-400">
+              Failed: {data.queue_status.failed}
+            </span>
+          </div>
+          <button
+            onClick={fetchOverview}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-midnight-700 hover:bg-slate-100 dark:hover:bg-midnight-800 transition"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Refresh
+          </button>
+        </div>
+      )}
 
-          <p className="text-base sm:text-lg text-slate-600 max-w-md leading-relaxed">
-            Find policy violations, improve safety, and keep your conversations compliant.
-          </p>
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <StatCard
+          label="Conversations Audited"
+          value={data.total_conversations}
+          sublabel={`Avg risk score: ${data.average_risk_score}`}
+          icon={FileSearch}
+          accent="teal"
+        />
+        <StatCard
+          label="Violations Detected"
+          value={data.total_violations}
+          sublabel={`${data.high_risk_count} high/critical calls`}
+          icon={AlertOctagon}
+          accent="amber"
+        />
+        <StatCard
+          label="Critical Alerts"
+          value={data.critical_alerts}
+          sublabel="Non-negotiable invariant breaches"
+          icon={ShieldAlert}
+          accent="rose"
+        />
+        <StatCard
+          label="Compliance Rate"
+          value={`${data.compliance_rate}%`}
+          sublabel="Conversations passing all checks"
+          icon={CheckCircle2}
+          accent="emerald"
+        />
+      </div>
 
-          <div className="flex flex-wrap items-center gap-3.5 pt-1">
-            <button
-              type="button"
-              onClick={() => navigate("/upload#single-audit")}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#057A4B] hover:bg-[#04643E] text-white text-sm font-semibold shadow-sm transition"
-            >
-              <span>Run a New Audit</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate("/upload")}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-200/90 text-sm font-semibold shadow-2xs transition"
-            >
-              <Upload className="w-4 h-4 text-slate-600" />
-              <span>Upload Transcripts</span>
-            </button>
+      {/* Charts Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-5">
+          <h2 className="text-sm font-semibold mb-4">Audit & Violation Trends</h2>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={data.trend_series}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                <XAxis dataKey="date" tick={{ fill: "#94A3B8", fontSize: 11 }} />
+                <YAxis tick={{ fill: "#94A3B8", fontSize: 11 }} allowDecimals={false} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#0B111D",
+                    borderColor: "#1E293B",
+                    borderRadius: "8px",
+                    fontSize: "12px",
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: "12px" }} />
+                <Line type="monotone" dataKey="total" name="Total Audited" stroke="#14B8A6" strokeWidth={2} />
+                <Line type="monotone" dataKey="violations" name="With Violations" stroke="#F43F5E" strokeWidth={2} />
+                <Line type="monotone" dataKey="compliant" name="Compliant" stroke="#34D399" strokeWidth={2} />
+              </LineChart>
+            </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="lg:col-span-6 flex justify-center lg:justify-end">
-          <HeroMonitorIllustration />
+        <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-5">
+          <h2 className="text-sm font-semibold mb-4">Risk Distribution</h2>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={data.risk_distribution}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                <XAxis dataKey="name" tick={{ fill: "#94A3B8", fontSize: 11 }} />
+                <YAxis tick={{ fill: "#94A3B8", fontSize: 11 }} allowDecimals={false} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#0B111D",
+                    borderColor: "#1E293B",
+                    borderRadius: "8px",
+                    fontSize: "12px",
+                  }}
+                />
+                <Bar dataKey="count" name="Conversations" radius={[4, 4, 0, 0]}>
+                  {data.risk_distribution.map((entry) => (
+                    <Cell key={entry.name} fill={RISK_COLORS[entry.name] || "#14B8A6"} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
-      </section>
+      </div>
 
-      {/* Three Supporting Feature Cards */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {FEATURE_CARDS.map((card) => {
-          const Icon = card.icon;
-          return (
-            <Link
-              key={card.title}
-              to={card.to}
-              className="group rounded-2xl border border-slate-200/80 bg-white/95 p-6 shadow-[0_4px_20px_rgba(15,23,42,0.03)] hover:shadow-[0_10px_28px_rgba(5,122,75,0.08)] hover:border-emerald-200 transition"
-            >
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center mb-4 group-hover:bg-emerald-100/80 transition">
-                <Icon className="w-5 h-5 text-[#057A4B]" />
-              </div>
-              <h2 className="text-base font-semibold text-slate-900">{card.title}</h2>
-              <p className="mt-1.5 text-sm text-slate-500 leading-relaxed">
-                {card.description}
-              </p>
+      {/* Category Distribution */}
+      {data.category_distribution.length > 0 && (
+        <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-5">
+          <h2 className="text-sm font-semibold mb-4">Violation Categories</h2>
+          <div className="h-60">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={data.category_distribution} layout="vertical" margin={{ left: 30 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                <XAxis type="number" tick={{ fill: "#94A3B8", fontSize: 11 }} allowDecimals={false} />
+                <YAxis
+                  type="category"
+                  dataKey="category"
+                  width={165}
+                  tick={{ fill: "#94A3B8", fontSize: 11 }}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#0B111D",
+                    borderColor: "#1E293B",
+                    borderRadius: "8px",
+                    fontSize: "12px",
+                  }}
+                />
+                <Bar dataKey="count" name="Occurrences" fill="#2DD4BF" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      )}
+
+      {/* Tables Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold">High-Risk & Critical Alerts</h2>
+            <Link to="/audits?risk_level=CRITICAL" className="text-xs text-tealaccent-400 hover:underline">
+              View all
             </Link>
-          );
-        })}
-      </section>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-midnight-700">
+                <tr>
+                  <th className="py-2 pr-3">Conversation</th>
+                  <th className="py-2 pr-3">Agent</th>
+                  <th className="py-2 pr-3">Top Violation</th>
+                  <th className="py-2">Risk</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-midnight-700">
+                {data.high_risk_conversations.map((item) => (
+                  <tr key={item.conversation_id} className="hover:bg-slate-50 dark:hover:bg-midnight-800/50">
+                    <td className="py-2.5 pr-3 font-mono">
+                      <Link to={`/audits/${item.conversation_id}`} className="text-tealaccent-400 hover:underline">
+                        {item.conversation_id}
+                      </Link>
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-600 dark:text-slate-300">{item.agent_id}</td>
+                    <td className="py-2.5 pr-3 font-mono text-[11px]">{item.top_violation}</td>
+                    <td className="py-2.5">
+                      <RiskBadge level={item.risk_level} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-midnight-700 bg-white dark:bg-midnight-850 p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold">Recent Audit Activity</h2>
+            <Link to="/audits" className="text-xs text-tealaccent-400 hover:underline">
+              Open audits
+            </Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-midnight-700">
+                <tr>
+                  <th className="py-2 pr-3">Conversation</th>
+                  <th className="py-2 pr-3">Score</th>
+                  <th className="py-2 pr-3">Risk</th>
+                  <th className="py-2">Audited</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-midnight-700">
+                {data.recent_audits.map((item) => (
+                  <tr key={item.conversation_id} className="hover:bg-slate-50 dark:hover:bg-midnight-800/50">
+                    <td className="py-2.5 pr-3 font-mono">
+                      <Link to={`/audits/${item.conversation_id}`} className="text-tealaccent-400 hover:underline">
+                        {item.conversation_id}
+                      </Link>
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono">{item.risk_score}</td>
+                    <td className="py-2.5 pr-3">
+                      <RiskBadge level={item.risk_level} />
+                    </td>
+                    <td className="py-2.5 text-slate-500 dark:text-slate-400">
+                      {formatDateTime(item.created_at)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

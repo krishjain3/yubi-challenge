@@ -3,6 +3,7 @@ import { DashboardLayout } from "./layouts/DashboardLayout";
 import { AgentsPage } from "./pages/AgentsPage";
 import { AuditDetailPage } from "./pages/AuditDetailPage";
 import { AuditsPage } from "./pages/AuditsPage";
+import { LandingPage } from "./pages/LandingPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { PerformancePage } from "./pages/PerformancePage";
 import { PoliciesPage } from "./pages/PoliciesPage";
@@ -14,8 +15,9 @@ export function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/" element={<LandingPage />} />
         <Route element={<DashboardLayout />}>
-          <Route path="/" element={<OverviewPage />} />
+          <Route path="/dashboard" element={<OverviewPage />} />
           <Route path="/audits" element={<AuditsPage />} />
           <Route path="/audits/:conversationId" element={<AuditDetailPage />} />
           <Route path="/upload" element={<UploadPage />} />

@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LandingPage } from "../pages/LandingPage";
 import { OverviewPage } from "../pages/OverviewPage";
 import { AuditsPage } from "../pages/AuditsPage";
 import { UploadPage } from "../pages/UploadPage";
@@ -25,21 +26,113 @@ describe("VoiceGuard Frontend Pages", () => {
     vi.clearAllMocks();
   });
 
-  it("renders redesigned OverviewPage hero, buttons, and three feature cards", () => {
+  it("renders LandingPage with full-screen hero, workflow steps, and dashboard CTAs", () => {
+    render(
+      <MemoryRouter>
+        <LandingPage />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole("heading", { name: /Every Conversation\./i })).toBeInTheDocument();
+    expect(screen.getByText(/Under Control\./i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Explore VoiceGuard/i })).toHaveAttribute(
+      "href",
+      "#what-it-does"
+    );
+    expect(screen.getAllByRole("link", { name: /Open Dashboard/i })[0]).toHaveAttribute(
+      "href",
+      "/dashboard"
+    );
+
+    // 3 feature areas
+    expect(screen.getByText(/Understand Every Conversation/i)).toBeInTheDocument();
+    expect(screen.getByText(/Detect What Matters/i)).toBeInTheDocument();
+    expect(screen.getByText(/Enforce Every Rule/i)).toBeInTheDocument();
+
+    // 4 workflow steps
+    expect(screen.getByText(/Transcript Input/i)).toBeInTheDocument();
+    expect(screen.getByText(/AI Contextual Analysis/i)).toBeInTheDocument();
+    expect(screen.getByText(/Policy & Invariant Verification/i)).toBeInTheDocument();
+    expect(screen.getByText(/Risk Detection & Audit Result/i)).toBeInTheDocument();
+
+    // Final CTA
+    expect(screen.getByText(/Make Every Conversation/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Open VoiceGuard Dashboard/i })
+    ).toHaveAttribute("href", "/dashboard");
+  });
+
+  it("renders empty state on OverviewPage and shows synthetic dataset action", async () => {
+    vi.mocked(voiceguardApi.getOverview).mockResolvedValueOnce({
+      total_conversations: 0,
+      total_violations: 0,
+      critical_alerts: 0,
+      high_risk_count: 0,
+      compliance_rate: 0,
+      average_risk_score: 0,
+      risk_distribution: [],
+      category_distribution: [],
+      trend_series: [],
+      recent_audits: [],
+      high_risk_conversations: [],
+    });
+
     render(
       <MemoryRouter>
         <OverviewPage />
       </MemoryRouter>
     );
 
-    expect(screen.getByText(/Audit Your/i)).toBeInTheDocument();
-    expect(screen.getByText(/with AI\./i)).toBeInTheDocument();
-    expect(screen.getByText(/Find policy violations, improve safety, and keep your conversations compliant\./i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Run a New Audit/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Upload Transcripts/i })).toBeInTheDocument();
-    expect(screen.getByText("Audit Conversations")).toBeInTheDocument();
-    expect(screen.getByText("Detect Violations")).toBeInTheDocument();
-    expect(screen.getByText("Ensure Compliance")).toBeInTheDocument();
+    expect(await screen.findByText(/No audited conversations yet/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Load Synthetic Demo Dataset/i })).toBeInTheDocument();
+  });
+
+  it("renders Processing Pipeline status counts on OverviewPage", async () => {
+    vi.mocked(voiceguardApi.getOverview).mockResolvedValueOnce({
+      total_conversations: 4,
+      total_violations: 2,
+      critical_alerts: 1,
+      high_risk_count: 1,
+      compliance_rate: 50,
+      average_risk_score: 42.5,
+      queue_status: {
+        pending: 2,
+        processing: 1,
+        completed: 4,
+        failed: 1,
+        total: 8,
+      },
+      risk_distribution: [{ name: "SAFE", count: 2 }],
+      category_distribution: [],
+      trend_series: [],
+      recent_audits: [],
+      high_risk_conversations: [],
+    });
+
+    render(
+      <MemoryRouter>
+        <OverviewPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Processing Pipeline/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pending: 2/i)).toBeInTheDocument();
+    expect(screen.getByText(/Processing: 1/i)).toBeInTheDocument();
+    expect(screen.getByText(/Completed: 4/i)).toBeInTheDocument();
+    expect(screen.getByText(/Failed: 1/i)).toBeInTheDocument();
+  });
+
+  it("renders error banner when OverviewPage API fails", async () => {
+    vi.mocked(voiceguardApi.getOverview).mockRejectedValueOnce(new Error("Network down"));
+
+    render(
+      <MemoryRouter>
+        <OverviewPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Network down/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Retry/i })).toBeInTheDocument();
   });
 
   it("validates single conversation form and submits valid payload on UploadPage", async () => {
