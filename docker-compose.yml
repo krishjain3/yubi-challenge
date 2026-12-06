@@ -6,12 +6,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-voiceguard}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-voiceguard}
       POSTGRES_DB: ${POSTGRES_DB:-voiceguard}
-    ports:
-      - "5432:5432"
     volumes:
       - voiceguard_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-voiceguard}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-voiceguard} -d ${POSTGRES_DB:-voiceguard}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -19,8 +17,6 @@ services:
   redis:
     image: redis:7-alpine
     container_name: voiceguard-redis
-    ports:
-      - "6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -58,7 +54,8 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8000/api/health || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 25s
 
   frontend:
     build:
@@ -70,6 +67,41 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+  sample-evaluator:
+    image: curlimages/curl:8.11.0
+    container_name: voiceguard-sample-evaluator
+    restart: "no"
+    depends_on:
+      backend:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "=================================================="
+        echo "VoiceGuard AI - Automatic Sample Evaluation"
+        echo "=================================================="
+        RESP_FILE=/tmp/sample_eval_response.json
+        HTTP_CODE=$$(curl -sS -o "$$RESP_FILE" -w "%{http_code}" -X POST http://backend:8000/api/conversations/load-sample)
+        echo "POST /api/conversations/load-sample -> HTTP $$HTTP_CODE"
+        cat "$$RESP_FILE"
+        echo ""
+        if [ "$$HTTP_CODE" -lt 200 ] || [ "$$HTTP_CODE" -ge 300 ]; then
+          echo "ERROR: Sample evaluation request failed with HTTP $$HTTP_CODE"
+          exit 1
+        fi
+        if grep -q '"failed_count":[1-9]' "$$RESP_FILE"; then
+          echo "ERROR: Sample evaluation reported failed records."
+          exit 1
+        fi
+        echo "--------------------------------------------------"
+        echo "Persisted Overview Summary:"
+        curl -sS http://backend:8000/api/analytics/overview
+        echo ""
+        echo "=================================================="
+        echo "Sample evaluation completed successfully."
+        echo "Frontend available at: http://localhost:3000"
+        echo "=================================================="
 
 volumes:
   voiceguard_pgdata:
