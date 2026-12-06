@@ -1,4 +1,4 @@
-# VoiceGuard AI — Performance & Scalability
+# VoxSentinel — Performance & Scalability
 
 ## Workload Context
 - Target scale: **100,000 daily calls** ≈ **1.16 conversations/second** average (higher during peak business hours).

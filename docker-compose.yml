@@ -79,7 +79,7 @@ services:
     command:
       - |
         echo "=================================================="
-        echo "VoiceGuard AI - Automatic Sample Evaluation"
+        echo "VoxSentinel - Automatic Sample Evaluation"
         echo "=================================================="
         RESP_FILE=/tmp/sample_eval_response.json
         HTTP_CODE=$$(curl -sS -o "$$RESP_FILE" -w "%{http_code}" -X POST http://backend:8000/api/conversations/load-sample)

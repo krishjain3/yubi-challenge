@@ -1,7 +1,7 @@
-# VoiceGuard AI — System Architecture (Java 21 + Spring Boot)
+# VoxSentinel — System Architecture (Java 21 + Spring Boot)
 
 ## 1. Layered Architecture
-VoiceGuard AI is structured as a modular Spring Boot 3.4 application (`com.voiceguard`) with constructor-based dependency injection and strict separation of concerns:
+VoxSentinel is structured as a modular Spring Boot 3.4.3 application (`com.voiceguard`) with constructor-based dependency injection and strict separation of concerns:
 - **Controller Layer (`controller/`)**: Exposes REST APIs compatible with the React frontend (`/api/health`, `/api/conversations/*`, `/api/audits/*`, `/api/policies/*`, `/api/analytics/*`, `/api/jobs/*`).
 - **Ingestion & Normalization (`ingestion/`)**: `TranscriptFileParser` (Apache Commons CSV + Jackson) and `ConversationNormalizer` validate single-turn and multi-turn payloads, rejecting malformed/empty records (**Invariant 5**). `IngestionService` runs parallel batch analysis via `CompletableFuture` + `Semaphore(batchConcurrencyLimit)` with **no DB locks held during AI I/O**.
 - **Deterministic Policy Engine (`rules/`)**: `DeterministicPolicyEngine` enforces immutable critical invariants (`INV-001`..`INV-003`) and configurable rules (`POL-004`..`POL-009`) independently of any AI model.

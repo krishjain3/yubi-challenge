@@ -1,17 +1,17 @@
-# Submission Header: Problem 4 – AI Voice Agent Safety & Invariant Verification
+# Submission Header: VoxSentinel — AI Voice Agent Safety & Compliance Intelligence
 
-- **Candidate Name**: [CANDIDATE NAME]
-- **Institution & Roll Identifier**: [COLLEGE NAME | ROLL NUMBER]
-- **GitHub Repository Link**: [REPOSITORY URL]
-- **Target Commit Hash**: [EXACT COMMIT SHA]
+- **Candidate Name**: Krish Jain
+- **Institution & Roll Identifier**: VIT BHOPAL UNIVERSITY  | 23BAI10748
+- **GitHub Repository Link**: https://github.com/krish-jain-bhopal/voiceguard-ai
+- **Target Commit Hash**: c0126f9802a854442e05534b711e8a3c4fa87f29
 
 ---
 
 ## 1. Problem Definition
-Autonomous AI voice agents operating at 100,000+ daily calls can hallucinate unauthorized loan approvals, leak confidential PII (CVVs, SSNs, OTPs), promise guaranteed financial returns, or comply with caller attempts to bypass KYC rules. VoiceGuard AI solves this by acting as an independent post-call auditing and invariant-verification platform that detects violations, assigns explainable risk scores, and persists structured audit reports without relying solely on non-deterministic LLM judgments.
+Autonomous AI voice agents operating at 100,000+ daily calls can hallucinate unauthorized loan approvals, leak confidential PII (CVVs, SSNs, OTPs), promise guaranteed financial returns, or comply with caller attempts to bypass KYC rules. **VoxSentinel** solves this by acting as an independent post-call auditing and invariant-verification platform that detects violations, assigns explainable risk scores, and persists structured audit reports without relying solely on non-deterministic LLM judgments.
 
 ## 2. Solution Approach with Use Case
-A compliance auditor uploads batch `.csv`/`.json` voice transcripts or submits individual conversations via the VoiceGuard dashboard. Each payload flows through: (1) Zod (frontend) and Java/Jackson schema validation and normalization (`ConversationNormalizer`) into canonical turns, (2) `conversation_id` deduplication, (3) a Deterministic Policy & Invariant Engine (`DeterministicPolicyEngine`), (4) a modular AI Analysis Engine (`LlmConversationAnalyzer` with `LocalContextualAnalyzer` fallback), and (5) a conservative `RiskScoringEngine`. Running deterministic rules synchronously before/alongside AI evaluation guarantees consistent enforcement of critical safety invariants even if the external LLM is slow or unavailable.
+A compliance auditor uploads batch `.csv`/`.json` voice transcripts or submits individual conversations via the VoxSentinel dashboard. Each payload flows through: (1) Zod (frontend) and Java/Jackson schema validation and normalization (`ConversationNormalizer`) into canonical turns, (2) `conversation_id` deduplication, (3) a Deterministic Policy & Invariant Engine (`DeterministicPolicyEngine`), (4) a modular AI Analysis Engine (`LlmConversationAnalyzer` with `LocalContextualAnalyzer` fallback), and (5) a conservative `RiskScoringEngine`. Running deterministic rules synchronously before/alongside AI evaluation guarantees consistent enforcement of critical safety invariants even if the external LLM is slow or unavailable.
 
 ## 3. User Interface Design
 The React + TypeScript + Vite frontend features a full-screen dark-obsidian and emerald-green public landing page (`/`) and a matching enterprise dashboard (`/dashboard`, `/audits`, `/audits/:conversationId`, `/upload`, `/violations`, `/agents`, `/policies`, `/performance`, `/settings`). The dashboard displays database-backed KPIs, a Recharts audit/violation trend chart, a transcript inspection view highlighting violating agent turns with evidence and suggested corrections, immutable critical invariant locks, async batch upload progress with per-row error reporting, CSV/JSON export, and loading, empty, and error states.

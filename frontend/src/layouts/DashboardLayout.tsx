@@ -67,7 +67,7 @@ export function DashboardLayout() {
 
   const currentTitle =
     PAGE_TITLES[location.pathname] ||
-    (location.pathname.startsWith("/audits/") ? "Audit Inspection" : "VoiceGuard AI");
+    (location.pathname.startsWith("/audits/") ? "Audit Inspection" : "VoxSentinel");
 
   return (
     <div className="min-h-screen flex bg-[#050807] text-slate-100 selection:bg-emerald-500/30 selection:text-emerald-200">
@@ -93,10 +93,10 @@ export function DashboardLayout() {
             </span>
             <div>
               <span className="font-semibold text-sm tracking-tight text-white block">
-                VoiceGuard <span className="text-emerald-400">AI</span>
+                Vox<span className="text-emerald-400">Sentinel</span>
               </span>
               <span className="text-[10px] text-slate-400 block">
-                Invariant Verification
+                Safety &amp; Compliance
               </span>
             </div>
           </Link>

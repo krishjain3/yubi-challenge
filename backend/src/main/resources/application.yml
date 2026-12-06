@@ -48,7 +48,7 @@ springdoc:
     path: /v3/api-docs
 
 voiceguard:
-  app-name: VoiceGuard AI
+  app-name: VoxSentinel
   app-version: 2.0.0
   cors-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173}
   max-upload-size-mb: ${MAX_UPLOAD_SIZE_MB:10}

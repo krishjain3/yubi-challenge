@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "voiceguard")
 public class VoiceGuardProperties {
 
-    private String appName = "VoiceGuard AI";
+    private String appName = "VoxSentinel";
     private String appVersion = "2.0.0";
     private String corsOrigins = "http://localhost:5173,http://localhost:3000";
     private int maxUploadSizeMb = 10;

@@ -137,7 +137,7 @@ export function LandingPage() {
               <ShieldCheck className="h-5 w-5" />
             </span>
             <span className="text-base font-semibold tracking-tight text-white">
-              VoiceGuard <span className="text-emerald-400">AI</span>
+              Vox<span className="text-emerald-400">Sentinel</span>
             </span>
           </Link>
 
@@ -226,7 +226,7 @@ export function LandingPage() {
             <div className="lg:col-span-6">
               <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-medium tracking-wide text-emerald-300">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                AI Voice Agent Safety &amp; Invariant Verification
+                VoxSentinel · AI Voice Agent Safety &amp; Compliance Intelligence
               </div>
 
               <h1 className="mt-7 text-5xl font-bold tracking-tight text-white sm:text-6xl lg:text-[4.25rem] lg:leading-[1.05]">
@@ -238,6 +238,9 @@ export function LandingPage() {
               </h1>
 
               <p className="mt-7 max-w-xl text-lg leading-relaxed text-slate-300/90 sm:text-xl">
+                <span className="font-medium text-emerald-300">
+                  Trust every voice. Verify every interaction.
+                </span>{" "}
                 AI-powered voice auditing that detects risks, verifies policy invariants,
                 and protects every customer interaction.
               </p>
@@ -247,7 +250,7 @@ export function LandingPage() {
                   href="#what-it-does"
                   className="inline-flex items-center gap-2.5 rounded-full bg-emerald-500 px-7 py-3.5 text-sm font-semibold text-[#04110B] shadow-[0_0_30px_rgba(16,185,129,0.4)] transition-all hover:bg-emerald-400 hover:shadow-[0_0_40px_rgba(52,211,153,0.55)]"
                 >
-                  Explore VoiceGuard
+                  Explore VoxSentinel
                   <ArrowRight className="h-4 w-4" />
                 </a>
                 <Link
@@ -554,14 +557,15 @@ export function LandingPage() {
                 </span>
               </h2>
               <p className="mx-auto mt-6 max-w-xl text-lg text-slate-300/90">
-                Start auditing your AI voice agents with VoiceGuard.
+                Trust every voice. Verify every interaction. Start auditing your AI voice
+                agents with VoxSentinel.
               </p>
               <div className="mt-10 flex justify-center">
                 <Link
                   to="/dashboard"
                   className="inline-flex items-center gap-3 rounded-full bg-emerald-500 px-8 py-4 text-base font-semibold text-[#04110B] shadow-[0_0_36px_rgba(16,185,129,0.45)] transition-all hover:bg-emerald-400 hover:shadow-[0_0_48px_rgba(52,211,153,0.65)]"
                 >
-                  Open VoiceGuard Dashboard
+                  Open VoxSentinel Dashboard
                   <ArrowRight className="h-5 w-5" />
                 </Link>
               </div>
@@ -575,9 +579,9 @@ export function LandingPage() {
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-6 text-xs text-slate-400 sm:flex-row lg:px-10">
           <div className="flex items-center gap-2.5 text-slate-300">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            <span className="font-medium">VoiceGuard AI</span>
+            <span className="font-medium">VoxSentinel</span>
             <span className="text-slate-600">·</span>
-            <span>AI Voice Agent Safety &amp; Invariant Verification</span>
+            <span>AI Voice Agent Safety &amp; Compliance Intelligence</span>
           </div>
           <div className="flex items-center gap-6">
             <a href="#what-it-does" className="hover:text-emerald-300">

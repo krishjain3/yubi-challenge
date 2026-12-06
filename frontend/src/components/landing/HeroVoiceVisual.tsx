@@ -47,7 +47,7 @@ export function HeroVoiceVisual() {
           viewBox="0 0 500 500"
           className="w-full h-full overflow-visible"
           role="img"
-          aria-label="VoiceGuard AI glowing acoustic shield and microphone visual"
+          aria-label="VoxSentinel glowing acoustic shield and microphone visual"
         >
           <defs>
             <radialGradient id="vgRingGrad" cx="50%" cy="50%" r="50%">

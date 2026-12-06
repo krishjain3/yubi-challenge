@@ -1,4 +1,4 @@
-# VoiceGuard AI — API Reference
+# VoxSentinel — API Reference
 
 Base URL: `http://localhost:8000` (or via Vite/Nginx `/api` proxy)
 

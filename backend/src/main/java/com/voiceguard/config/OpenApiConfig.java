@@ -14,6 +14,6 @@ public class OpenApiConfig {
                 .info(new Info()
                         .title(properties.getAppName())
                         .version(properties.getAppVersion())
-                        .description("AI Voice Agent Safety, Compliance & Invariant Verification Platform (Java 21 + Spring Boot)"));
+                        .description("VoxSentinel — AI Voice Agent Safety & Compliance Intelligence (Java 21 + Spring Boot)"));
     }
 }

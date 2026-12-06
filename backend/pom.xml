@@ -14,8 +14,8 @@
     <groupId>com.voiceguard</groupId>
     <artifactId>voiceguard-backend</artifactId>
     <version>2.0.0</version>
-    <name>VoiceGuard AI Backend</name>
-    <description>AI Voice Agent Safety, Compliance &amp; Invariant Verification Platform</description>
+    <name>VoxSentinel Backend</name>
+    <description>VoxSentinel — AI Voice Agent Safety &amp; Compliance Intelligence</description>
 
     <properties>
         <java.version>21</java.version>

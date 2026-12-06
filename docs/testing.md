@@ -1,4 +1,4 @@
-# VoiceGuard AI — Testing Strategy & Suite Overview
+# VoxSentinel — Testing Strategy & Suite Overview
 
 ## Backend Tests (`backend/src/test/java/com/voiceguard/`)
 Run with JUnit 5 and Spring Boot Test (`@ActiveProfiles("test")`, using H2 in PostgreSQL compatibility mode and Flyway migrations):

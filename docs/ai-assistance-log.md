@@ -1,6 +1,6 @@
 # AI Assistance Audit Log
 
-This log documents AI-assisted development during the VoiceGuard AI project, including genuine technical issues encountered and how they were diagnosed and resolved.
+This log documents AI-assisted development during the VoxSentinel project, including genuine technical issues encountered and how they were diagnosed and resolved.
 
 ## 1. TypeScript `ImportMeta.env` Error in Vite Build
 - **Task**: Compiling `frontend/src/services/api.ts` with `tsc && vite build`.

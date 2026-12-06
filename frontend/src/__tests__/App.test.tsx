@@ -40,7 +40,7 @@ describe("VoiceGuard Frontend Pages", () => {
 
     expect(screen.getByRole("heading", { name: /Every Conversation\./i })).toBeInTheDocument();
     expect(screen.getByText(/Under Control\./i)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Explore VoiceGuard/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Explore VoxSentinel/i })).toHaveAttribute(
       "href",
       "#what-it-does"
     );
@@ -63,7 +63,7 @@ describe("VoiceGuard Frontend Pages", () => {
     // Final CTA
     expect(screen.getByText(/Make Every Conversation/i)).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /Open VoiceGuard Dashboard/i })
+      screen.getByRole("link", { name: /Open VoxSentinel Dashboard/i })
     ).toHaveAttribute("href", "/dashboard");
   });
 
