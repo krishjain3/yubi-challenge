@@ -8,28 +8,32 @@ VoiceGuard AI is an independent safety, compliance, and invariant verification p
 
 ---
 
-## Run the complete application with one command
+## Run the complete application
 
 ```bash
-docker compose up --build
+make run
 ```
 
-**Prerequisite**: Docker Engine and Docker Compose v2.
+This single command builds and starts the entire application (PostgreSQL 16, Redis 7, Java 21 + Spring Boot backend, and React + Nginx frontend) and automatically evaluates the provided sample dataset (`data/sample_conversations/synthetic_conversations.json`) via `POST /api/conversations/load-sample`, persisting the audit results in PostgreSQL and printing the evaluation summary while keeping the frontend and backend running.
 
-This single command:
-1. Builds the Java 21 + Spring Boot backend and React + Nginx frontend Docker images.
-2. Starts **PostgreSQL 16** and **Redis 7** and waits for both health checks to pass.
-3. Starts the **Spring Boot backend** (`8000`) and waits until `/api/health` is healthy.
-4. Starts the **React frontend** (`3000`) proxying `/api/*` to the backend.
-5. Runs the one-shot **`sample-evaluator`** service, which automatically submits `data/sample_conversations/synthetic_conversations.json` to `POST /api/conversations/load-sample`, executes the auditing pipeline, persists the audit results in PostgreSQL, and prints the evaluation summary in the terminal while keeping the frontend and backend running.
+### Prerequisites
+- **Docker Desktop** (Engine v20+ with Docker Compose v2) — **must be started and running** before executing `make run`.
+  - Windows install: `winget install -e --id Docker.DockerDesktop`
+- **GNU Make**:
+  - **Windows (PowerShell)**:
+    ```powershell
+    winget install -e --id ezwinports.make
+    ```
+    *(Alternatively: `winget install -e --id GnuWin32.Make`, then open a new terminal so `make` is on `PATH`.)*
+  - **macOS / Linux**: Usually pre-installed (`xcode-select --install` on macOS, `sudo apt install make` on Ubuntu/Debian).
 
-> **Note on Clean Builds**: Docker build caching is enabled for Maven and npm layers. On a completely clean machine with cold caches, downloading base images and dependencies may take longer than 3 minutes depending on network speed; subsequent runs reuse cached layers.
+> **Note on Clean Builds & 3-Minute Target**: Docker build caching (`mvn dependency:go-offline`, `npm ci`) is configured in the Dockerfiles. On a completely clean machine with cold caches, downloading base images and dependencies may take longer than 3 minutes depending on network speed; subsequent cached runs are significantly faster.
 
 ### Application URLs
 - **Frontend**: `http://localhost:3000`
 - **Backend**: `http://localhost:8000`
-- **Swagger**: `http://localhost:8000/docs`
-- **Health**: `http://localhost:8000/api/health`
+- **Health Endpoint**: `http://localhost:8000/api/health`
+- **Swagger / OpenAPI Docs**: `http://localhost:8000/docs`
 
 ### Expected Sample Evaluation Output
 ```text
@@ -46,15 +50,21 @@ Sample evaluation completed successfully.
 Frontend available at: http://localhost:3000
 ==================================================
 ```
-Re-running `docker compose up --build` is idempotent: existing `conversation_id` records are deduplicated (`processed_count: 0`, `duplicate_count: 16`) without creating duplicate rows.
+Re-running `make run` is idempotent: existing `conversation_id` records are deduplicated (`processed_count: 0`, `duplicate_count: 16`) without creating duplicate audit records.
 
-### Stop & Reset Database Volume
+### Managing the Application (`Makefile` Targets)
 ```bash
-# Stop all containers (preserves PostgreSQL data volume)
-docker compose down
+# Stop all running services (preserves PostgreSQL data volume)
+make stop
 
-# Stop all containers and wipe the PostgreSQL volume for a fresh sample evaluation
-docker compose down -v
+# Stream logs from all services
+make logs
+
+# Stop services and remove containers + persisted database volume (resets data)
+make clean
+
+# List all available Make commands
+make help
 ```
 
 ---
@@ -73,27 +83,24 @@ docker compose down -v
 - **Background Queue**: Redis 7 Streams (`StringRedisTemplate` + `ThreadPoolTaskExecutor`, with automatic in-process fallback when Redis is unavailable locally)
 - **Database**: PostgreSQL 16 (Docker/production) / H2 PostgreSQL-mode (local dev & isolated tests)
 - **Testing**: JUnit 5, Spring Boot Test, MockMvc, Vitest, React Testing Library
-- **Infrastructure**: Docker, Docker Compose, Nginx, Maven Wrapper (`mvnw`)
+- **Infrastructure**: GNU Make, Docker, Docker Compose, Nginx, Maven Wrapper (`mvnw`)
 
 ---
 
 ## Secondary: Verification & Testing Commands
 
-```bash
-# Validate Docker Compose configuration
-docker compose config
-```
-
-```bash
-# Backend JUnit 5 tests
-cd backend && ./mvnw clean test
-# (Windows PowerShell: cd backend; .\mvnw.cmd clean test)
+```powershell
+# Backend JUnit 5 tests (Windows PowerShell)
+.\backend\mvnw.cmd -f backend\pom.xml clean test
 
 # Frontend Vitest tests
 cd frontend && npm test
 
 # Frontend production build
 cd frontend && npm run build
+
+# Validate Docker Compose configuration
+docker compose config
 ```
 
 ## Secondary: Local Development (without Docker)
