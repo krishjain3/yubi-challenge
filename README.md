@@ -49,8 +49,6 @@ flowchart LR
 
 ## Repository Structure
 
-> **Submission Root Folder Note**: The assignment requires the repository root folder to be named `yubi-challenge/`. If your local checkout folder is named `VoiceGuard/`, rename the outer root directory to `yubi-challenge/` before final packaging without altering internal folders or the **VoxSentinel** application branding.
-
 ```text
 yubi-challenge/
 ├── backend/
@@ -282,6 +280,7 @@ make run
 ## Security Considerations
 
 - **No Hardcoded Secrets**: `VOICEGUARD_LLM_API_KEY` defaults to empty in `docker-compose.yml` and `application.yml`; no external API keys are committed to the repository.
+- **Dependency Pinning**: `backend/.mvn/wrapper/maven-wrapper.properties` pins Maven `3.9.9` (`wrapperVersion=3.3.2`), `frontend/package-lock.json` + `npm ci` lock frontend dependencies, and Dockerfiles/Compose use versioned base tags (`postgres:16-alpine`, `redis:7-alpine`, `node:22-alpine`, `nginx:1.27-alpine`, `eclipse-temurin:21-jre-alpine`, `maven:3.9.9-eclipse-temurin-21`, `curlimages/curl:8.11.0`); immutable `@sha256` digests are not pinned because registry digests could not be queried offline in this environment.
 - **Input Validation & Bounds**: File uploads are restricted to `.csv`/`.json` up to 10 MB (`MAX_UPLOAD_SIZE_MB`), batch payloads are bounded (`MAX_BATCH_RECORDS=2000`), and malformed/empty conversations are rejected (`400`/`422`) rather than marked `SAFE`.
 - **Immutable Critical Invariants**: Critical safety rules (`INV-001`..`INV-003`) are locked against modification (`403 Forbidden`) and cannot be overridden by AI outputs.
 - **Minimal Network Exposure**: Only the Nginx frontend (`3000`) and Spring Boot API (`8000`) publish host ports in Docker Compose; PostgreSQL and Redis remain internal to the Compose network.
