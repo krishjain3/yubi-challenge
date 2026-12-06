@@ -275,20 +275,20 @@ export function UploadPage() {
             const boxStyle = allFailed
               ? "border-rose-500/35 bg-rose-500/10"
               : partialFail
-              ? "border-amber-500/35 bg-amber-500/10"
-              : "border-emerald-400/30 bg-emerald-500/10";
+                ? "border-amber-500/35 bg-amber-500/10"
+                : "border-emerald-400/30 bg-emerald-500/10";
             const titleColor = allFailed
               ? "text-rose-300"
               : partialFail
-              ? "text-amber-300"
-              : "text-emerald-300";
+                ? "text-amber-300"
+                : "text-emerald-300";
             const titleText = allFailed
               ? "Background Queue Upload Failed"
               : partialFail
-              ? "Partially Queued for Background Processing"
-              : onlyDuplicates
-              ? "All Conversations Already Audited (Duplicates)"
-              : "Queued for Background Processing";
+                ? "Partially Queued for Background Processing"
+                : onlyDuplicates
+                  ? "All Conversations Already Audited (Duplicates)"
+                  : "Queued for Background Processing";
 
             return (
               <div className={`p-4 rounded-xl border space-y-2.5 text-xs ${boxStyle}`}>
@@ -327,8 +327,8 @@ export function UploadPage() {
                               liveStatus === "COMPLETED"
                                 ? "text-emerald-400"
                                 : liveStatus === "FAILED"
-                                ? "text-rose-400"
-                                : "text-amber-300"
+                                  ? "text-rose-400"
+                                  : "text-amber-300"
                             }
                           >
                             {liveStatus}
